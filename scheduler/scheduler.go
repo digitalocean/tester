@@ -152,22 +152,34 @@ func (s *Scheduler) Run() {
 		}
 		wait = time.Duration((rand.Int() % 10)) * time.Second
 
-		ctx := context.Background()
-		var eg errgroup.Group
-		eg.Go(func() error {
-			return s.scheduleRuns(ctx)
-		})
-		eg.Go(func() error {
-			return s.resetStaleRuns(ctx)
-		})
-		eg.Go(func() error {
-			return s.cleanupUnprocessableRuns(ctx)
-		})
-		err := eg.Wait()
-		if err != nil {
+		if err := s.tick(context.Background()); err != nil {
 			log.Printf("scheduling error: %s", err)
 		}
 	}
+}
+
+// tick runs every scheduler task once, concurrently, and returns the first
+// error. Each task's outcome is counted on its own, because the log line for
+// a tick only ever shows the first error.
+func (s *Scheduler) tick(ctx context.Context) error {
+	var eg errgroup.Group
+	for task, fn := range map[string]func(context.Context) error{
+		"schedule": s.scheduleRuns,
+		"reset":    s.resetStaleRuns,
+		"cleanup":  s.cleanupUnprocessableRuns,
+	} {
+		eg.Go(func() error {
+			err := fn(ctx)
+			result := telemetry.ResultOK
+			if err != nil {
+				result = telemetry.ResultError
+			}
+			telemetry.SchedulerTasks.Add(ctx, 1, metric.WithAttributes(
+				telemetry.AttrTask.String(task), telemetry.AttrResult.String(result)))
+			return err
+		})
+	}
+	return eg.Wait()
 }
 
 // Stop stops the scheduler.
@@ -258,6 +270,10 @@ func (s *Scheduler) resetStaleRuns(ctx context.Context) error {
 			}
 			telemetry.RunReset.Add(ctx, 1, metric.WithAttributes(
 				telemetry.AttrPackage.String(run.Package), telemetry.AttrResult.String(telemetry.ResultFailed)))
+			// The runner never reported this run, so the API never recorded
+			// its duration. Record it here, or the runs the scheduler gives
+			// up on are missing from the histogram that counts failed runs.
+			telemetry.RecordRunDuration(ctx, run, telemetry.ResultFailed)
 			log.Printf("failed run %s (%s): exceeded run timeout %d time(s)", run.Package, run.ID, run.ResetCount+1)
 			continue
 		}

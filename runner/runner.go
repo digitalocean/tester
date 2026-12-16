@@ -317,6 +317,11 @@ func (r *Runner) runOnce(ctx context.Context) error {
 	}
 	telemetry.RunnerPolls.Add(ctx, 1, metric.WithAttributes(telemetry.AttrResult.String(telemetry.ResultClaimed)))
 
+	// result is the outcome the server recorded for this run, so that this
+	// histogram and the server's tester.run.duration agree on the same run. It
+	// stays "error" unless a complete or fail report was accepted: the runner
+	// could not finish the run, or could not report it, and the scheduler will
+	// time the run out.
 	claimedAt := time.Now()
 	result := telemetry.ResultError
 	defer func() {
@@ -376,6 +381,9 @@ func (r *Runner) runOnce(ctx context.Context) error {
 
 	err = testCmd.Wait()
 	writer.Close()
+	// test2json reads the test output through the tee that fills stdout, so
+	// stdout is only complete, and only safe to read, once it has exited.
+	jsonErr := jsonCmd.Wait()
 	exitCode := 0
 	if err != nil {
 		exitErr, ok := err.(*exec.ExitError)
@@ -392,14 +400,15 @@ func (r *Runner) runOnce(ctx context.Context) error {
 			errorMessage = fmt.Sprintf("Test run failed: %s\nExit Code: %d\nstdout:\n%s\nstderr:\n%s", exitErr.String(), exitErr.ExitCode(), stdout.Bytes(), stderr.Bytes())
 			if err := r.failRun(run.ID, errorMessage); err != nil {
 				log.Printf("failed to mark run failed: %s", err)
+			} else {
+				result = telemetry.ResultFailed
 			}
-			result = telemetry.ResultFailed
 			return exitErr
 		}
 	}
 
-	if err := jsonCmd.Wait(); err != nil {
-		return fmt.Errorf("parsing test output: %w", err)
+	if jsonErr != nil {
+		return fmt.Errorf("parsing test output: %w", jsonErr)
 	}
 
 	eventBytes := bytes.Split(bytes.Trim(eventStdout.Bytes(), " \n"), []byte("\n"))
@@ -428,6 +437,8 @@ func (r *Runner) runOnce(ctx context.Context) error {
 		errorMessage = emptyRunErrorMessage(exitCode, stdout.Bytes(), stderr.Bytes())
 		if err := r.failRun(run.ID, errorMessage); err != nil {
 			log.Printf("failed to mark run failed: %s", err)
+		} else {
+			result = telemetry.ResultFailed
 		}
 		return fmt.Errorf("run for %s produced no test results (exit code %d)", run.Package, exitCode)
 	}
@@ -446,9 +457,8 @@ func (r *Runner) runOnce(ctx context.Context) error {
 
 		}
 	}
-	err = r.completeRun(run.ID)
-	if err != nil {
-		log.Printf("failed to mark run complete: %s", err)
+	if err := r.completeRun(run.ID); err != nil {
+		return fmt.Errorf("marking run complete: %w", err)
 	}
 	result = telemetry.ResultCompleted
 

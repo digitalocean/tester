@@ -21,7 +21,7 @@ import (
 	"github.com/digitalocean/tester/scheduler"
 	"github.com/digitalocean/tester/slack"
 	"github.com/digitalocean/tester/telemetry"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"golang.org/x/sync/errgroup"
@@ -74,12 +74,15 @@ var serveCmd = &cobra.Command{
 			log.Fatalf("failed to listen on %s", viper.GetString("serve-addr"))
 		}
 
-		pool, err := pgxpool.New(context.Background(), viper.GetString("serve-pg-dsn"))
+		pool, err := db.NewPool(context.Background(), viper.GetString("serve-pg-dsn"))
 		if err != nil {
 			log.Fatalf("failed to configure db pool: %s", err)
 		}
 		defer pool.Close()
-		// pgxpool.New connects lazily; ping so a bad DSN fails at startup.
+		if err := telemetry.RegisterDBPoolMetrics(db.PoolStats(pool)); err != nil {
+			log.Fatalf("failed to register db pool metrics: %s", err)
+		}
+		// The pool connects lazily; ping so a bad DSN fails at startup.
 		err = pool.Ping(context.Background())
 		if err != nil {
 			log.Fatalf("failed to connect to db: %s", err)
@@ -173,6 +176,9 @@ var serveCmd = &cobra.Command{
 		apiHandler := testerhttp.NewAPIHandler(dbStore, cfg.Packages, httpOpts...)
 
 		mux := http.NewServeMux()
+		// Kept for the dashboards and alert rules that still scrape it; it
+		// goes once they read the series pushed over OTLP.
+		mux.Handle("/metrics", promhttp.Handler())
 		mux.Handle("/api/", apiHandler)
 
 		oktaAuthHandler := configureOktaAuth(uiHandler.RenderError)

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/digitalocean/tester"
 	"github.com/digitalocean/tester/alerting"
@@ -18,6 +17,7 @@ import (
 	"github.com/digitalocean/tester/telemetry"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
+	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -55,6 +55,9 @@ func NewAPIHandler(db db.DB, packages []*tester.Package, opts ...Option) *APIHan
 	}
 
 	r := mux.NewRouter()
+	// On the root router so it also covers the Slack command route and
+	// requests ensureAuth rejects.
+	r.Use(recordRequests)
 
 	if handler.slackApp != nil {
 		r.HandleFunc("/api/slack/command", LogHandlerFunc(handler.slackApp.HandleSlackCommand)).Methods(http.MethodPost)
@@ -113,6 +116,15 @@ func (h *APIHandler) submitTest(w http.ResponseWriter, r *http.Request) {
 	)
 	telemetry.TestDuration.Record(r.Context(), telemetry.Seconds(test.Result.FinishedAt.Sub(test.Result.StartedAt)), testAttrs)
 	telemetry.TestLastRun.Record(r.Context(), float64(test.Result.StartedAt.Unix()), testAttrs)
+
+	// Still exposed on /metrics until the dashboards and alert rules that
+	// scrape it have moved to the pushed series above.
+	runLabels := prometheus.Labels{
+		"name":  test.Result.Name,
+		"state": string(test.Result.State),
+	}
+	RunDurationMetric.With(runLabels).Observe(test.Result.FinishedAt.Sub(test.Result.StartedAt).Seconds())
+	RunLastMetric.With(runLabels).Set(float64(test.Result.StartedAt.Unix()))
 
 	if test.Result.State == tester.TBStateFailed {
 		go func() {
@@ -230,7 +242,7 @@ func (h *APIHandler) completeRun(w http.ResponseWriter, r *http.Request) {
 		renderAPIError(w, http.StatusInternalServerError, err)
 		return
 	}
-	recordRunDuration(r.Context(), run, telemetry.ResultCompleted)
+	telemetry.RecordRunDuration(r.Context(), run, telemetry.ResultCompleted)
 
 	w.WriteHeader(http.StatusOK)
 }
@@ -266,19 +278,9 @@ func (h *APIHandler) failRun(w http.ResponseWriter, r *http.Request) {
 		renderAPIError(w, http.StatusInternalServerError, err)
 		return
 	}
-	recordRunDuration(r.Context(), run, telemetry.ResultFailed)
+	telemetry.RecordRunDuration(r.Context(), run, telemetry.ResultFailed)
 
 	w.WriteHeader(http.StatusOK)
-}
-
-// recordRunDuration records claim -> now for a run that just finished. Runs
-// that were never claimed (failed by the scheduler, say) have no duration.
-func recordRunDuration(ctx context.Context, run *tester.Run, result string) {
-	if run.StartedAt.IsZero() {
-		return
-	}
-	telemetry.RunDuration.Record(ctx, telemetry.Seconds(time.Since(run.StartedAt)),
-		metric.WithAttributes(telemetry.AttrPackage.String(run.Package), telemetry.AttrResult.String(result)))
 }
 
 func (h *APIHandler) getPackage(w http.ResponseWriter, r *http.Request) {

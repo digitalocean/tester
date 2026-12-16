@@ -1,11 +1,12 @@
 // Package telemetry wires tester's metrics to OpenTelemetry and pushes them
 // over OTLP/HTTP.
 //
-// tester used to expose Prometheus metrics on /metrics for something to
-// scrape. On App Platform nothing can scrape a specific instance, which is
+// tester's original metrics are Prometheus series on /metrics for something
+// to scrape. On App Platform nothing can scrape a specific instance, which is
 // one reason the worker was pinned to a single replica. Pushing from every
 // process removes that constraint and matches how the OHP cluster ships
-// metrics to DigitalOcean's observability edge.
+// metrics to DigitalOcean's observability edge. /metrics is still served for
+// the readers that have not moved yet; see the README.
 //
 // All exporter configuration comes from the standard OTEL_* environment
 // variables, so the deploy spec, not the code, owns endpoint and credentials:
@@ -31,6 +32,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
+	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
@@ -68,8 +70,7 @@ func Setup(ctx context.Context, defaultServiceName string) (shutdown func(contex
 		sdkmetric.WithResource(res),
 		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(exporter)),
 	)
-	otel.SetMeterProvider(provider)
-	bind(provider.Meter(ScopeName))
+	Use(provider)
 
 	log.Printf("telemetry: exporting metrics over OTLP/HTTP to %s as service.name=%q service.instance.id=%q",
 		endpointForLog(), attr(res, semconv.ServiceNameKey), attr(res, semconv.ServiceInstanceIDKey))
@@ -79,6 +80,19 @@ func Setup(ctx context.Context, defaultServiceName string) (shutdown func(contex
 		defer cancel()
 		return provider.Shutdown(ctx)
 	}, nil
+}
+
+// Use installs provider as the global MeterProvider and re-creates every
+// instrument on it. Setup calls it with the exporting provider; tests call it
+// (through telemetrytest) with an in-memory one.
+//
+// It reassigns the package-level instrument variables without locking, so it
+// must run before any goroutine that records is started. Both commands call
+// Setup first thing in main, before the HTTP server, scheduler or runner
+// loop exist.
+func Use(provider metric.MeterProvider) {
+	otel.SetMeterProvider(provider)
+	bind(provider.Meter(ScopeName))
 }
 
 // buildResource describes this process. Defaults are applied first and the

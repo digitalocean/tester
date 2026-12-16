@@ -107,6 +107,10 @@ func TestInstruments_RecordExpectedSeries(t *testing.T) {
 	RunQueueWait.Record(ctx, 42, metric.WithAttributes(AttrPackage.String("agents")))
 	RunClaims.Add(ctx, 1, metric.WithAttributes(AttrResult.String(ResultClaimed)))
 	RunnerPolls.Add(ctx, 2, metric.WithAttributes(AttrResult.String(ResultEmpty)))
+	SchedulerTasks.Add(ctx, 1, metric.WithAttributes(AttrTask.String("schedule"), AttrResult.String(ResultOK)))
+	AlertDeliveries.Add(ctx, 1, metric.WithAttributes(AttrPackage.String("agents"), AttrResult.String(ResultError)))
+	APIRequestDuration.Record(ctx, 0.02, metric.WithAttributes(AttrMethod.String("GET"), AttrRoute.String("/api/tests"), AttrStatus.Int(200)))
+	DBQueryDuration.Record(ctx, 0.002, metric.WithAttributes(AttrResult.String(ResultOK)))
 
 	src := &fakePending{runs: []*tester.Run{
 		{ID: uuid.New(), Package: "agents"},
@@ -129,8 +133,18 @@ func TestInstruments_RecordExpectedSeries(t *testing.T) {
 	for _, name := range []string{
 		"tester.test.duration", "tester.test.last_run", "tester.run.queue_wait",
 		"tester.run.claims", "tester.runner.polls", "tester.runs.pending",
+		"tester.scheduler.tasks", "tester.alert.deliveries",
+		"tester.api.request.duration", "tester.db.query.duration",
 	} {
 		assert.Contains(t, byName, name)
+	}
+	// Recorded in seconds, so the SDK's default (millisecond) boundaries
+	// would put every observation in the first bucket.
+	for _, name := range []string{"tester.api.request.duration", "tester.db.query.duration"} {
+		latency, ok := byName[name].Data.(metricdata.Histogram[float64])
+		require.True(t, ok, name)
+		assert.Equal(t, "s", byName[name].Unit, name)
+		assert.Equal(t, latencyBuckets, latency.DataPoints[0].Bounds, name)
 	}
 	assert.Equal(t, "s", byName["tester.test.duration"].Unit)
 	assert.Equal(t, "{claim}", byName["tester.run.claims"].Unit)
@@ -153,6 +167,49 @@ func TestInstruments_RecordExpectedSeries(t *testing.T) {
 		"dbaas/queued": 1, "dbaas/running": 0,
 		"idle/queued": 0, "idle/running": 0,
 	}, got, "every configured package reports both states, zero when empty")
+}
+
+func TestRegisterDBPoolMetrics_ObservesThePool(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	Use(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	defer Use(sdkmetric.NewMeterProvider())
+
+	stats := DBPoolStats{Used: 3, Idle: 1, Max: 4, ImmediateAcquires: 90, WaitedAcquires: 9, CanceledAcquires: 1}
+	require.NoError(t, RegisterDBPoolMetrics(func() DBPoolStats { return stats }))
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+	got := map[string]int64{}
+	monotonic := map[string]bool{}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			var points []metricdata.DataPoint[int64]
+			switch data := m.Data.(type) {
+			case metricdata.Gauge[int64]:
+				points = data.DataPoints
+			case metricdata.Sum[int64]:
+				points = data.DataPoints
+				monotonic[m.Name] = data.IsMonotonic
+			}
+			for _, dp := range points {
+				key := m.Name
+				for _, kv := range dp.Attributes.ToSlice() {
+					key += "/" + kv.Value.Emit()
+				}
+				got[key] = dp.Value
+			}
+		}
+	}
+
+	assert.Equal(t, map[string]int64{
+		"tester.db.pool.connections/used":   3,
+		"tester.db.pool.connections/idle":   1,
+		"tester.db.pool.max_connections":    4,
+		"tester.db.pool.acquires/immediate": 90,
+		"tester.db.pool.acquires/waited":    9,
+		"tester.db.pool.acquires/canceled":  1,
+	}, got)
+	assert.True(t, monotonic["tester.db.pool.acquires"], "acquires only ever grow, so they must export as a counter")
 }
 
 type fakePending struct{ runs []*tester.Run }

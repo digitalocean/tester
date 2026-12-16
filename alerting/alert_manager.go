@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/digitalocean/tester"
+	"github.com/digitalocean/tester/telemetry"
+	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -42,7 +44,16 @@ func (a *AlertManager) Fire(ctx context.Context, alert *Alert) error {
 	for _, alerter := range a.alerters {
 		alerter := alerter
 		eg.Go(func() error {
-			return alerter.Fire(ctx, alert)
+			err := alerter.Fire(ctx, alert)
+			// Counted per alerter, because Wait only returns the first
+			// error and the caller only logs it.
+			result := telemetry.ResultOK
+			if err != nil {
+				result = telemetry.ResultError
+			}
+			telemetry.AlertDeliveries.Add(ctx, 1, metric.WithAttributes(
+				telemetry.AttrPackage.String(alertPackage(alert)), telemetry.AttrResult.String(result)))
+			return err
 		})
 	}
 	err := eg.Wait()
@@ -50,4 +61,14 @@ func (a *AlertManager) Fire(ctx context.Context, alert *Alert) error {
 		return fmt.Errorf("firing alerts: %w", err)
 	}
 	return nil
+}
+
+func alertPackage(alert *Alert) string {
+	switch {
+	case alert.Test != nil && alert.Test.Package != "":
+		return alert.Test.Package
+	case alert.Run != nil:
+		return alert.Run.Package
+	}
+	return ""
 }
