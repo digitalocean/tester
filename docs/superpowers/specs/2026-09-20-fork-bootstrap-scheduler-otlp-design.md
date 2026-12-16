@@ -79,8 +79,8 @@ Instruments (all under meter `github.com/digitalocean/tester`):
 
 Amended 2026-12-16, in review of PR 3:
 
-- The Prometheus client and `/metrics` route stay in PR 3 and are removed in a follow-up. Pandora scrapes `e2e.digitalocean.tools/metrics` for two jobs (`harness-e2e-agents-canary`, which carries paging alerts, and eng-apps' `apps-e2e-test-public`), and Grafana board `dfu7t8hv8qo00a` reads both. Removing the route in the same deploy that starts the push would have left those rules with no data. The non-goal above still holds as the end state.
-- The pushed series are not renamed to Prometheus conventions. Other OTLP-fed series in `dclocal-nyc3` are stored under the names they were sent with, so expect `tester.test.duration_bucket` and `tester.test.last_run`, not `tester_test_duration_seconds`, and resource attributes as dotted labels (`service.name`) with no `job`. Confirm on the first production push before any rule depends on a name.
+- The Prometheus client and `/metrics` route stay in PR 3 and are removed in a follow-up. Pandora scrapes `e2e.digitalocean.tools/metrics` for two jobs, owned by two teams, one of which carries paging alerts, and a Grafana board reads the scraped series. Removing the route in the same deploy that starts the push would have left those rules with no data. The non-goal above still holds as the end state.
+- The pushed series are not renamed to Prometheus conventions. Other OTLP-fed series are stored under the names they were sent with, so expect `tester.test.duration_bucket` and `tester.test.last_run`, not `tester_test_duration_seconds`, and resource attributes as dotted labels (`service.name`) with no `job`. Confirm on the first production push before any rule depends on a name.
 
 ## Testing
 

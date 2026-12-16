@@ -243,12 +243,14 @@ What the less obvious ones mean:
 
 ### Querying
 
-The observability edge stores OTLP series under the names they are sent
-with, as it does for the other OTLP-fed series in `dclocal-nyc3`: dotted,
-with no unit or `_total` suffix (`tester.test.duration_bucket`,
-`tester.run.claims`), and with resource attributes as dotted labels
-(`service.name`, `service.instance.id`) rather than `job` and `instance`.
-Select by name with `{__name__="tester.test.last_run"}`.
+The observability edge is expected to store these series under the names they
+are sent with, as it does for other OTLP-fed series: dotted, with no unit or
+`_total` suffix (`tester.test.duration_bucket`, `tester.run.claims`), and
+with resource attributes as dotted labels (`service.name`,
+`service.instance.id`) rather than `job` and `instance`. Select by name with
+`{__name__="tester.test.last_run"}`. This is not confirmed for tester until
+the first production push; check the stored names then, before a rule or
+panel depends on one.
 
 Every process exports its own series, told apart by `service.instance.id`.
 
