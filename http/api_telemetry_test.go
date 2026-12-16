@@ -12,6 +12,7 @@ import (
 
 	"github.com/digitalocean/tester"
 	"github.com/digitalocean/tester/db"
+	"github.com/digitalocean/tester/telemetry"
 	"github.com/digitalocean/tester/telemetry/telemetrytest"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -189,4 +190,32 @@ func TestAPI_RecordsRequestDurationByRouteAndStatus(t *testing.T) {
 
 		rec.Require("tester.api.request.duration", map[string]string{"method": "POST", "route": "unmatched", "status": "200"})
 	})
+}
+
+func TestMetricLabels_FollowThePackage(t *testing.T) {
+	require.NoError(t, telemetry.SetPackageLabels([]*tester.Package{
+		{Name: "pkg", MetricLabels: map[string]string{"tier": "fast", "region": "ric1"}},
+	}))
+	t.Cleanup(func() { require.NoError(t, telemetry.SetPackageLabels(nil)) })
+
+	started := time.Unix(1_800_000_000, 0).UTC()
+	test := &tester.Test{
+		ID:      uuid.New(),
+		Package: "pkg",
+		RunID:   uuid.New(),
+		Result: &tester.T{TB: tester.TB{
+			Name:       "TestLabels",
+			StartedAt:  started,
+			FinishedAt: started.Add(time.Second),
+			State:      tester.TBStatePassed,
+		}},
+	}
+	rec, resp := serveAPI(t, http.MethodPost, "/api/tests", test, func(mockDB *db.MockDB) {
+		mockDB.EXPECT().GetRun(gomock.Any(), test.RunID).Return(&tester.Run{Package: "pkg"}, nil)
+		mockDB.EXPECT().AddTest(gomock.Any(), gomock.Any()).Return(nil)
+	})
+	require.Equal(t, http.StatusAccepted, resp.Code)
+
+	rec.Require("tester.test.duration", map[string]string{"name": "TestLabels", "state": "passed", "tier": "fast", "region": "ric1"})
+	rec.Require("tester.test.last_run", map[string]string{"name": "TestLabels", "state": "passed", "tier": "fast", "region": "ric1"})
 }

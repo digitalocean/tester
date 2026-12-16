@@ -106,6 +106,10 @@ var serveCmd = &cobra.Command{
 			}
 		}
 
+		if err := telemetry.SetPackageLabels(cfg.Packages); err != nil {
+			log.Fatalf("invalid config (%s): %s", configPath, err)
+		}
+
 		packageNames := make([]string, 0, len(cfg.Packages))
 		for _, pkg := range cfg.Packages {
 			packageNames = append(packageNames, pkg.Name)

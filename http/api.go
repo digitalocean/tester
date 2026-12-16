@@ -110,7 +110,7 @@ func (h *APIHandler) submitTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	testAttrs := metric.WithAttributes(
+	testAttrs := telemetry.PackageAttrs(run.Package,
 		telemetry.AttrName.String(test.Result.Name),
 		telemetry.AttrState.String(string(test.Result.State)),
 	)
@@ -213,7 +213,7 @@ func (h *APIHandler) claimRun(w http.ResponseWriter, r *http.Request) {
 
 	telemetry.RunClaims.Add(r.Context(), 1, metric.WithAttributes(telemetry.AttrResult.String(telemetry.ResultClaimed)))
 	telemetry.RunQueueWait.Record(r.Context(), telemetry.Seconds(run.StartedAt.Sub(run.EnqueuedAt)),
-		metric.WithAttributes(telemetry.AttrPackage.String(run.Package)))
+		telemetry.PackageAttrs(run.Package, telemetry.AttrPackage.String(run.Package)))
 
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(run)

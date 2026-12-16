@@ -88,6 +88,10 @@ type Package struct {
 	SHA256Sum string        `json:"sha256sum"`
 	RunDelay  time.Duration `json:"run_delay"`
 	Options   []Option      `json:"options"`
+	// MetricLabels are extra attributes added to every metric recorded for
+	// this package, for example {"tier": "fast"}. Names are free-form;
+	// tester does not interpret them.
+	MetricLabels map[string]string `json:"metric_labels,omitempty"`
 }
 
 // Option represents an option for how a package can be run.
