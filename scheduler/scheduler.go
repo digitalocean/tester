@@ -216,7 +216,7 @@ func (s *Scheduler) scheduleRuns(ctx context.Context) error {
 			continue
 		}
 		if scheduled {
-			telemetry.RunScheduled.Add(ctx, 1, metric.WithAttributes(telemetry.AttrPackage.String(pkg.Name)))
+			telemetry.RunScheduled.Add(ctx, 1, telemetry.PackageAttrs(pkg.Name, telemetry.AttrPackage.String(pkg.Name)))
 			log.Printf("scheduled run %s", pkg.Name)
 		}
 	}
@@ -268,7 +268,7 @@ func (s *Scheduler) resetStaleRuns(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("failing timed out run %s (%s): %w", run.ID, run.Package, err)
 			}
-			telemetry.RunReset.Add(ctx, 1, metric.WithAttributes(
+			telemetry.RunReset.Add(ctx, 1, telemetry.PackageAttrs(run.Package,
 				telemetry.AttrPackage.String(run.Package), telemetry.AttrResult.String(telemetry.ResultFailed)))
 			// The runner never reported this run, so the API never recorded
 			// its duration. Record it here, or the runs the scheduler gives
@@ -285,7 +285,7 @@ func (s *Scheduler) resetStaleRuns(ctx context.Context) error {
 			}
 			return err
 		}
-		telemetry.RunReset.Add(ctx, 1, metric.WithAttributes(
+		telemetry.RunReset.Add(ctx, 1, telemetry.PackageAttrs(run.Package,
 			telemetry.AttrPackage.String(run.Package), telemetry.AttrResult.String(telemetry.ResultReset)))
 		log.Printf("reset run %s (%s): exceeded run timeout, attempt %d of %d", run.Package, run.ID, run.ResetCount+2, s.maxResets+1)
 	}

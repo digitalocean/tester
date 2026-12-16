@@ -26,6 +26,7 @@ fork is tracked under Jira epic
     {
       "name": "pkg",                       // test package name
       "path": "/opt/tester/bin/pkg.test",  // path to the compiled test binary
+      "metric_labels": { "tier": "fast" }, // optional: extra attributes on this package's metrics
       "run_delay": "15m",                  // optional: minimum time between scheduled runs of this package
       "options": [                         // test binary flags the UI/Slack command may set
         { "name": "test.timeout", "description": "Maximum time tests can run for", "default": "1m" }
@@ -222,6 +223,20 @@ OTEL_METRIC_EXPORT_INTERVAL=60000   # ms, optional
 
 `tester.test.duration` keeps the bucket boundaries of the Prometheus
 `tester_tb_run_duration_s` histogram it replaces.
+
+### Extra labels per package
+
+A package may set `metric_labels` in the config, for example
+`{"tier": "fast", "region": "ric1"}`. Those become attributes on every server
+metric recorded for that package: `tester.test.*`, `tester.run.*`,
+`tester.runs.pending` and `tester.alert.deliveries`. Packages without
+`metric_labels` are unchanged. Names are free-form and tester does not
+interpret them, but they must be valid label names and cannot be one of the
+attributes tester sets itself (`package`, `name`, `state`, `result`, `task`,
+`method`, `route`, `status`). `tester serve` refuses to start otherwise.
+
+The runner's own metrics (`tester.runner.*`) do not get them: the runner does
+not read the server config. Join on `package` if you need them there.
 
 What the less obvious ones mean:
 

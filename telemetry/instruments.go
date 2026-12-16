@@ -229,7 +229,7 @@ func RegisterPendingRunsGauge(src PendingRunsSource, packages []string) error {
 			counts[key{run.Package, state}]++
 		}
 		for k, n := range counts {
-			o.ObserveInt64(pending, n, metric.WithAttributes(AttrPackage.String(k.pkg), AttrState.String(k.state)))
+			o.ObserveInt64(pending, n, PackageAttrs(k.pkg, AttrPackage.String(k.pkg), AttrState.String(k.state)))
 		}
 		return nil
 	}, pending)
@@ -290,7 +290,7 @@ func RecordRunDuration(ctx context.Context, run *tester.Run, result string) {
 		return
 	}
 	RunDuration.Record(ctx, Seconds(time.Since(run.StartedAt)),
-		metric.WithAttributes(AttrPackage.String(run.Package), AttrResult.String(result)))
+		PackageAttrs(run.Package, AttrPackage.String(run.Package), AttrResult.String(result)))
 }
 
 // Seconds converts a duration to the float seconds every duration instrument

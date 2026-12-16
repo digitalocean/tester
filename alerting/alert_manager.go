@@ -6,7 +6,6 @@ import (
 
 	"github.com/digitalocean/tester"
 	"github.com/digitalocean/tester/telemetry"
-	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -51,7 +50,7 @@ func (a *AlertManager) Fire(ctx context.Context, alert *Alert) error {
 			if err != nil {
 				result = telemetry.ResultError
 			}
-			telemetry.AlertDeliveries.Add(ctx, 1, metric.WithAttributes(
+			telemetry.AlertDeliveries.Add(ctx, 1, telemetry.PackageAttrs(alertPackage(alert),
 				telemetry.AttrPackage.String(alertPackage(alert)), telemetry.AttrResult.String(result)))
 			return err
 		})
