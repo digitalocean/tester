@@ -183,6 +183,94 @@ How a run's outcome is recorded:
 - any other exit status (2 = panic/timeout, signal): the run fails with the
   exit code and output.
 
+## Metrics
+
+Both `tester serve` and `tester run` push metrics over OTLP/HTTP. Export is
+configured entirely through the standard OpenTelemetry environment variables
+and is off when no endpoint is set:
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-nyc3.digitalocean.com:443
+OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer $DO_API_TOKEN"
+OTEL_EXPORTER_OTLP_COMPRESSION=gzip
+OTEL_SERVICE_NAME=tester            # tester-runner for workers
+OTEL_METRIC_EXPORT_INTERVAL=60000   # ms, optional
+```
+
+`service.instance.id` defaults to the hostname; override with
+`OTEL_RESOURCE_ATTRIBUTES=service.instance.id=...`.
+
+| metric | kind | attributes | source |
+| --- | --- | --- | --- |
+| `tester.test.duration` (s) | histogram | `name`, `state` | server |
+| `tester.test.last_run` (unix s) | gauge | `name`, `state` | server |
+| `tester.run.queue_wait` (s) | histogram | `package` | server |
+| `tester.run.duration` (s) | histogram | `package`, `result` = completed / failed | server |
+| `tester.run.claims` | counter | `result` = claimed / empty / error | server |
+| `tester.run.scheduled` | counter | `package` | server |
+| `tester.run.reset` | counter | `package`, `result` = reset / failed | server |
+| `tester.runs.pending` | gauge | `package`, `state` = queued / running | server |
+| `tester.scheduler.tasks` | counter | `task` = schedule / reset / cleanup, `result` = ok / error | server |
+| `tester.api.request.duration` (s) | histogram | `method`, `route`, `status` | server |
+| `tester.alert.deliveries` | counter | `package`, `result` = ok / error | server |
+| `tester.db.query.duration` (s) | histogram | `result` = ok / error | server |
+| `tester.db.pool.connections` | gauge | `state` = used / idle | server |
+| `tester.db.pool.max_connections` | gauge | | server |
+| `tester.db.pool.acquires` | counter | `result` = immediate / waited / canceled | server |
+| `tester.runner.polls` | counter | `result` = claimed / empty / error | runner |
+| `tester.runner.run.duration` (s) | histogram | `package`, `result` = completed / failed / error | runner |
+
+`tester.test.duration` keeps the bucket boundaries of the Prometheus
+`tester_tb_run_duration_s` histogram it replaces.
+
+What the less obvious ones mean:
+
+- `tester.run.duration{result="failed"}` counts every run that ended failed:
+  the ones a runner reported, and the ones the scheduler failed for exceeding
+  `run_timeout` on every attempt (those are also in
+  `tester.run.reset{result="failed"}`, and their duration is the time since
+  the last claim). A run that is only reset has not finished and is not here.
+- `tester.runner.run.duration`'s `result` is the outcome the server accepted,
+  so it agrees with `tester.run.duration` for the same run. `error` means the
+  runner could not finish the run or could not report it.
+- `tester.scheduler.tasks` at a steady rate is the scheduler heartbeat;
+  `result="error"` means that task could not reach the database.
+- `tester.alert.deliveries` is counted once per configured alerter per failed
+  test. `result="error"` is an alert nobody received.
+- `tester.api.request.duration`'s `route` is the route template
+  (`/api/runs/{run_id}/complete`). Requests that match no route are not
+  recorded. Its count is the request count.
+
+### Querying
+
+The observability edge is expected to store these series under the names they
+are sent with, as it does for other OTLP-fed series: dotted, with no unit or
+`_total` suffix (`tester.test.duration_bucket`, `tester.run.claims`), and
+with resource attributes as dotted labels (`service.name`,
+`service.instance.id`) rather than `job` and `instance`. Select by name with
+`{__name__="tester.test.last_run"}`. This is not confirmed for tester until
+the first production push; check the stored names then, before a rule or
+panel depends on one.
+
+Every process exports its own series, told apart by `service.instance.id`.
+
+- Counters and histograms are per process and add up: use `sum`.
+- `tester.runs.pending` is read from the shared database, so every `serve`
+  replica reports the same number. Use `max by (package, state)`. `sum`
+  multiplies the queue depth by the replica count.
+- `tester.test.last_run` is recorded only by the replica that received the
+  result. Use `max by (name, state)` to get the most recent one.
+
+### `/metrics`
+
+`tester serve` still serves the two original Prometheus series on `/metrics`
+(`tester_tb_run_duration_s` and `testr_tb_run_last_timestamp`), because
+Pandora scrapes `e2e.digitalocean.tools/metrics` for dashboards and alert
+rules that have not moved to the pushed series yet. It only works at all
+because a scrape of whichever replica answers is good enough for those two
+series; nothing new should be built on it, and it goes once its readers have
+moved.
+
 ## Development
 
 ```sh
