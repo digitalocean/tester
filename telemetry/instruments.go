@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -207,7 +208,12 @@ func RegisterPendingRunsGauge(src PendingRunsSource, packages []string) error {
 	_, err = m.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		runs, err := src.ListPendingRuns(ctx)
 		if err != nil {
-			return err
+			// Returning the error would make the reader drop the whole
+			// export, taking the scheduler and query error counts with it
+			// just when the database is down. Report it and observe
+			// nothing: an unreadable queue is unknown, not empty.
+			otel.Handle(fmt.Errorf("telemetry: reading pending runs: %w", err))
+			return nil
 		}
 		type key struct{ pkg, state string }
 		counts := make(map[key]int64, 2*len(packages))

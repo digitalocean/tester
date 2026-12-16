@@ -63,11 +63,6 @@ var serveCmd = &cobra.Command{
 		if err != nil {
 			log.Fatalf("failed to configure telemetry: %s", err)
 		}
-		defer func() {
-			if err := telemetryShutdown(context.Background()); err != nil {
-				log.Printf("failed to flush telemetry: %s", err)
-			}
-		}()
 
 		l, err := net.Listen("tcp", viper.GetString("serve-addr"))
 		if err != nil {
@@ -79,6 +74,13 @@ var serveCmd = &cobra.Command{
 			log.Fatalf("failed to configure db pool: %s", err)
 		}
 		defer pool.Close()
+		// Deferred after pool.Close so it runs before it: the final flush
+		// reads the pending-runs gauge from the database.
+		defer func() {
+			if err := telemetryShutdown(context.Background()); err != nil {
+				log.Printf("failed to flush telemetry: %s", err)
+			}
+		}()
 		if err := telemetry.RegisterDBPoolMetrics(db.PoolStats(pool)); err != nil {
 			log.Fatalf("failed to register db pool metrics: %s", err)
 		}

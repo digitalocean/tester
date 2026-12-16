@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -212,6 +213,36 @@ func TestRegisterDBPoolMetrics_ObservesThePool(t *testing.T) {
 	assert.True(t, monotonic["tester.db.pool.acquires"], "acquires only ever grow, so they must export as a counter")
 }
 
-type fakePending struct{ runs []*tester.Run }
+// The periodic reader exports nothing at all for an interval in which a
+// callback fails. A database outage is when the scheduler and query error
+// counts matter most, so the gauge that reads the database must not take
+// them down with it.
+func TestPendingRunsGauge_SourceErrorDoesNotBlockExport(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	Use(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	defer Use(sdkmetric.NewMeterProvider())
 
-func (f *fakePending) ListPendingRuns(context.Context) ([]*tester.Run, error) { return f.runs, nil }
+	ctx := context.Background()
+	src := &fakePending{err: errors.New("connection refused")}
+	require.NoError(t, RegisterPendingRunsGauge(src, []string{"agents"}))
+	SchedulerTasks.Add(ctx, 1, metric.WithAttributes(AttrTask.String("reset"), AttrResult.String(ResultError)))
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(ctx, &rm))
+
+	var names []string
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			names = append(names, m.Name)
+		}
+	}
+	assert.Contains(t, names, "tester.scheduler.tasks")
+	assert.NotContains(t, names, "tester.runs.pending", "an unreadable queue is unknown, not empty")
+}
+
+type fakePending struct {
+	runs []*tester.Run
+	err  error
+}
+
+func (f *fakePending) ListPendingRuns(context.Context) ([]*tester.Run, error) { return f.runs, f.err }
