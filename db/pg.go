@@ -369,7 +369,9 @@ func (p *PG) ResetRun(ctx context.Context, id uuid.UUID) error {
 			"started_at":  sql.NullTime{},
 			"finished_at": sql.NullTime{},
 			"error":       sql.NullString{},
-			"meta":        jsonb(tester.RunMeta{}),
+			// Only the runner belongs to the failed attempt. The rest of the
+			// metadata says why the run exists and has to survive the reset.
+			"meta":        sq.Expr("meta - 'runner'"),
 			"enqueued_at": p.now(),
 		}).
 		Set("reset_count", sq.Expr("reset_count + 1")).

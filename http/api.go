@@ -111,6 +111,7 @@ func (h *APIHandler) submitTest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	testAttrs := telemetry.PackageAttrs(run.Package,
+		telemetry.AttrPackage.String(run.Package),
 		telemetry.AttrName.String(test.Result.Name),
 		telemetry.AttrState.String(string(test.Result.State)),
 	)

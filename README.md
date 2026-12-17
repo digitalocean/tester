@@ -203,8 +203,8 @@ OTEL_METRIC_EXPORT_INTERVAL=60000   # ms, optional
 
 | metric | kind | attributes | source |
 | --- | --- | --- | --- |
-| `tester.test.duration` (s) | histogram | `name`, `state` | server |
-| `tester.test.last_run` (unix s) | gauge | `name`, `state` | server |
+| `tester.test.duration` (s) | histogram | `package`, `name`, `state` | server |
+| `tester.test.last_run` (unix s) | gauge | `package`, `name`, `state` | server |
 | `tester.run.queue_wait` (s) | histogram | `package` | server |
 | `tester.run.duration` (s) | histogram | `package`, `result` = completed / failed | server |
 | `tester.run.claims` | counter | `result` = claimed / empty / error | server |
@@ -223,6 +223,23 @@ OTEL_METRIC_EXPORT_INTERVAL=60000   # ms, optional
 
 `tester.test.duration` keeps the bucket boundaries of the Prometheus
 `tester_tb_run_duration_s` histogram it replaces.
+
+### Run metadata
+
+Every run records why it exists, alongside the runner that claims it. The
+fields are stored in the run's `meta` and shown on the run page:
+
+| field | meaning |
+| --- | --- |
+| `trigger` | what created the run: `schedule` (the scheduler), `slack` (the Slack command), `manual`, or any value a caller sets |
+| `requested_by` | who asked for it, when someone did (the Slack user name for the Slack command) |
+| `reason` | why, as free text |
+| `labels` | free-form key-value pairs, for example the customer team it runs as |
+
+Tester does not interpret any of them. `runner` is set when a runner claims the
+run and cleared if the run is reset for exceeding `run_timeout`; the other
+fields describe why the run exists, so they survive a reset. Runs created
+before this was added read back with the new fields empty.
 
 ### Extra labels per package
 
