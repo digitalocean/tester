@@ -225,3 +225,62 @@ func TestTick_CountsTasksByResult(t *testing.T) {
 	}
 	assert.Len(t, rec.Points("tester.scheduler.tasks"), 3)
 }
+
+func TestEnqueue_RecordsMeta(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		call func(s *Scheduler) (*tester.Run, error)
+		want tester.RunMeta
+	}{
+		{
+			name: "schedule is a manual run",
+			call: func(s *Scheduler) (*tester.Run, error) { return s.Schedule(context.Background(), "pkg") },
+			want: tester.RunMeta{Trigger: tester.TriggerManual},
+		},
+		{
+			name: "enqueue keeps what the caller says",
+			call: func(s *Scheduler) (*tester.Run, error) {
+				return s.Enqueue(context.Background(), "pkg", tester.RunMeta{
+					Trigger: "api", RequestedBy: "someone", Reason: "why", Labels: map[string]string{"team": "1"},
+				})
+			},
+			want: tester.RunMeta{Trigger: "api", RequestedBy: "someone", Reason: "why", Labels: map[string]string{"team": "1"}},
+		},
+		{
+			name: "a caller cannot set the runner",
+			call: func(s *Scheduler) (*tester.Run, error) {
+				return s.Enqueue(context.Background(), "pkg", tester.RunMeta{Runner: "sneaky", Trigger: "api"})
+			},
+			want: tester.RunMeta{Trigger: "api"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockDB := db.NewMockDB(gomock.NewController(t))
+			s := NewScheduler(mockDB, []*tester.Package{{Name: "pkg"}})
+
+			var stored *tester.Run
+			mockDB.EXPECT().EnqueueRun(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, run *tester.Run) error {
+				stored = run
+				return nil
+			})
+
+			run, err := tc.call(s)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, run.Meta)
+			assert.Equal(t, tc.want, stored.Meta)
+		})
+	}
+}
+
+func TestScheduleRuns_MarksRunsAsScheduled(t *testing.T) {
+	mockDB := db.NewMockDB(gomock.NewController(t))
+	s := NewScheduler(mockDB, []*tester.Package{{Name: "pkg"}})
+
+	mockDB.EXPECT().ScheduleRun(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, run *tester.Run, _ time.Duration) (bool, error) {
+			assert.Equal(t, tester.RunMeta{Trigger: tester.TriggerSchedule}, run.Meta)
+			return true, nil
+		})
+
+	require.NoError(t, s.scheduleRuns(context.Background()))
+}

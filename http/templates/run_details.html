@@ -24,6 +24,8 @@
         <th scope="col">Started At</th>
         <th scope="col">Finished At</th>
         <th scope="col">Runner</th>
+        <th scope="col">Trigger</th>
+        <th scope="col">Requested by</th>
       </tr>
     </thead>
     <tbody>
@@ -37,6 +39,8 @@
         <td>{{if not .Run.StartedAt.IsZero}}<span data-toggle="tooltip" data-placement="top" title="{{.Run.StartedAt | formatTime}}">{{.Run.StartedAt | formatRelativeTime}}</span>{{end}}</td>
         <td>{{if not .Run.FinishedAt.IsZero}}<span data-toggle="tooltip" data-placement="top" title="{{.Run.FinishedAt | formatTime}}">{{.Run.FinishedAt | formatRelativeTime}}</span>{{end}}</td>
         <td>{{ .Run.Meta.Runner }}</td>
+        <td>{{ .Run.Meta.Trigger }}</td>
+        <td>{{ .Run.Meta.RequestedBy }}</td>
       </tr>
     </tbody>
   </table>

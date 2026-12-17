@@ -62,12 +62,12 @@ func TestSubmitTest_RecordsTestMetrics(t *testing.T) {
 	}
 
 	rec, resp := serveAPI(t, http.MethodPost, "/api/tests", test, func(mockDB *db.MockDB) {
-		mockDB.EXPECT().GetRun(gomock.Any(), test.RunID).Return(&tester.Run{}, nil)
+		mockDB.EXPECT().GetRun(gomock.Any(), test.RunID).Return(&tester.Run{Package: "pkg"}, nil)
 		mockDB.EXPECT().AddTest(gomock.Any(), gomock.Any()).Return(nil)
 	})
 	require.Equal(t, http.StatusAccepted, resp.Code)
 
-	attrs := map[string]string{"name": test.Result.Name, "state": "passed"}
+	attrs := map[string]string{"package": "pkg", "name": test.Result.Name, "state": "passed"}
 	duration := rec.Require("tester.test.duration", attrs)
 	assert.Equal(t, uint64(1), duration.Count)
 	assert.Equal(t, float64(3), duration.Value)
@@ -216,6 +216,6 @@ func TestMetricLabels_FollowThePackage(t *testing.T) {
 	})
 	require.Equal(t, http.StatusAccepted, resp.Code)
 
-	rec.Require("tester.test.duration", map[string]string{"name": "TestLabels", "state": "passed", "tier": "fast", "region": "ric1"})
-	rec.Require("tester.test.last_run", map[string]string{"name": "TestLabels", "state": "passed", "tier": "fast", "region": "ric1"})
+	rec.Require("tester.test.duration", map[string]string{"package": "pkg", "name": "TestLabels", "state": "passed", "tier": "fast", "region": "ric1"})
+	rec.Require("tester.test.last_run", map[string]string{"package": "pkg", "name": "TestLabels", "state": "passed", "tier": "fast", "region": "ric1"})
 }

@@ -72,9 +72,34 @@ type Run struct {
 	ResetCount int `json:"reset_count"`
 }
 
+// Values for RunMeta.Trigger set by tester itself. Callers that enqueue runs
+// through the API may use any other value.
+const (
+	// TriggerSchedule is a run enqueued by the scheduler.
+	TriggerSchedule = "schedule"
+	// TriggerManual is a run someone started without saying how.
+	TriggerManual = "manual"
+	// TriggerSlack is a run started with the Slack command.
+	TriggerSlack = "slack"
+)
+
 // RunMeta is additional metadata associated with the run.
+//
+// Runner is set when a runner claims the run and cleared if the run is reset.
+// The other fields are set when the run is enqueued, are never interpreted by
+// tester, and survive a reset: they describe why the run exists, not who is
+// working on it.
 type RunMeta struct {
 	Runner string `json:"runner"`
+	// Trigger is what created the run, for example "schedule" or "slack".
+	Trigger string `json:"trigger,omitempty"`
+	// RequestedBy is who asked for the run, when someone did.
+	RequestedBy string `json:"requested_by,omitempty"`
+	// Reason is why they asked, as free text.
+	Reason string `json:"reason,omitempty"`
+	// Labels are free-form key-value pairs describing the run, for example
+	// the customer team it runs as.
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 func (r *Run) Duration() time.Duration {

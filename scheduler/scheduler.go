@@ -102,7 +102,16 @@ func (s *Scheduler) RunTimeout() time.Duration { return s.runTimeout }
 // MaxResets returns the effective reset limit.
 func (s *Scheduler) MaxResets() int { return s.maxResets }
 
+// Schedule enqueues a run of packageName now, as a manual run.
 func (s *Scheduler) Schedule(ctx context.Context, packageName string, args ...string) (*tester.Run, error) {
+	return s.Enqueue(ctx, packageName, tester.RunMeta{Trigger: tester.TriggerManual}, args...)
+}
+
+// Enqueue enqueues a run of packageName now with meta recorded on the run.
+// Only the enqueue-time fields of meta are used: Runner is ignored, because a
+// runner has not claimed the run yet.
+func (s *Scheduler) Enqueue(ctx context.Context, packageName string, meta tester.RunMeta, args ...string) (*tester.Run, error) {
+	meta.Runner = ""
 	pkg, exists := s.Packages[packageName]
 	if !exists {
 		return nil, fmt.Errorf("unknown package: %s", packageName)
@@ -130,6 +139,7 @@ func (s *Scheduler) Schedule(ctx context.Context, packageName string, args ...st
 		ID:         uuid.New(),
 		Package:    pkg.Name,
 		Args:       runArgs,
+		Meta:       meta,
 		EnqueuedAt: time.Now(),
 	}
 	err = s.db.EnqueueRun(ctx, run)
@@ -209,6 +219,7 @@ func (s *Scheduler) scheduleRuns(ctx context.Context) error {
 			ID:         uuid.New(),
 			Package:    pkg.Name,
 			Args:       args,
+			Meta:       tester.RunMeta{Trigger: tester.TriggerSchedule},
 			EnqueuedAt: time.Now(),
 		}, runDelay)
 		if err != nil {

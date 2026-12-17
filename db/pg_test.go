@@ -1133,3 +1133,53 @@ func TestBucketIndex(t *testing.T) {
 		assert.Equal(t, tc.want, bucketIndex(tc.offset, time.Minute), "offset %s", tc.offset)
 	}
 }
+
+func TestPG_RunMetadata(t *testing.T) {
+	ctx := context.Background()
+
+	withPG(t, func(tb testing.TB, pg *PG) {
+		meta := tester.RunMeta{
+			Trigger:     tester.TriggerSlack,
+			RequestedBy: "someone",
+			Reason:      "checking a customer report",
+			Labels:      map[string]string{"team": "123"},
+		}
+		run := &tester.Run{ID: uuid.New(), Package: "pkg", Meta: meta, EnqueuedAt: time.Now()}
+		require.NoError(t, pg.EnqueueRun(ctx, run))
+
+		// Enqueue-time metadata is stored and read back.
+		got, err := pg.GetRun(ctx, run.ID)
+		require.NoError(t, err)
+		assert.Equal(t, meta, got.Meta)
+
+		// Claiming adds the runner without touching the rest.
+		claimed, err := pg.ClaimRun(ctx, "runner-1", []string{"pkg"}, nil)
+		require.NoError(t, err)
+		want := meta
+		want.Runner = "runner-1"
+		assert.Equal(t, want, claimed.Meta)
+
+		// A reset drops the runner and keeps why the run exists.
+		require.NoError(t, pg.ResetRun(ctx, run.ID))
+		got, err = pg.GetRun(ctx, run.ID)
+		require.NoError(t, err)
+		assert.Equal(t, meta, got.Meta)
+
+		// Starting a run the other way keeps it too.
+		require.NoError(t, pg.StartRun(ctx, run.ID, "runner-2"))
+		got, err = pg.GetRun(ctx, run.ID)
+		require.NoError(t, err)
+		want.Runner = "runner-2"
+		assert.Equal(t, want, got.Meta)
+	})
+
+	withPG(t, func(tb testing.TB, pg *PG) {
+		// A run enqueued before this change has meta {} or {"runner": ...} and
+		// must still read back, with the new fields empty.
+		run := &tester.Run{ID: uuid.New(), Package: "pkg", EnqueuedAt: time.Now()}
+		require.NoError(t, pg.EnqueueRun(ctx, run))
+		got, err := pg.GetRun(ctx, run.ID)
+		require.NoError(t, err)
+		assert.Equal(t, tester.RunMeta{}, got.Meta)
+	})
+}

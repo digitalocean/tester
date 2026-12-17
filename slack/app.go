@@ -155,7 +155,10 @@ func (s *App) HandleSlackCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	run, err := s.scheduler.Schedule(r.Context(), packageName, args...)
+	run, err := s.scheduler.Enqueue(r.Context(), packageName, tester.RunMeta{
+		Trigger:     tester.TriggerSlack,
+		RequestedBy: cmd.UserName,
+	}, args...)
 	if err != nil {
 		message := &slack.Msg{
 			Text: fmt.Sprintf(":warning: Failed to schedule test run for package %s: *%s*", packageName, err),
