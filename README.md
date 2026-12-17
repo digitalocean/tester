@@ -313,3 +313,17 @@ make generate      # regenerate db/db_mock.go after changing db.DB
 ```
 
 `db` tests are skipped when `PG_DSN` is unset.
+
+## Triggering a run through the API
+
+`POST /api/packages/{package_name}/runs` enqueues a run now. It uses the same
+API key as the rest of `/api`. The body is optional JSON:
+
+```json
+{"args": ["-region=nyc3"], "requested_by": "mars-admin:alice", "reason": "retest after deploy", "labels": {"team": "acme"}}
+```
+
+The run is recorded with trigger `api`. `requested_by` is taken on trust from
+the authenticated caller, so only give the key to services that check who their
+users are. Responses: `202` with `run_id`, `404` unknown package, `400` bad
+arguments or oversized fields.

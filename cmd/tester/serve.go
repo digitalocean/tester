@@ -151,6 +151,8 @@ var serveCmd = &cobra.Command{
 		log.Printf("scheduler: run_timeout=%s run_delay=%s max_resets=%d packages=%d",
 			scheduler.RunTimeout(), scheduler.RunDelay(), scheduler.MaxResets(), len(cfg.Packages))
 
+		httpOpts = append(httpOpts, testerhttp.WithRunEnqueuer(scheduler))
+
 		log.Print("configuring alert manager")
 		var (
 			alerters []alerting.Alerter

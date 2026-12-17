@@ -1,6 +1,9 @@
 package http
 
 import (
+	"context"
+
+	"github.com/digitalocean/tester"
 	"github.com/digitalocean/tester/alerting"
 	"github.com/digitalocean/tester/slack"
 )
@@ -12,6 +15,7 @@ type options struct {
 	alertManager *alerting.AlertManager
 	slackApp     *slack.App
 	apiKey       string
+	runner       RunEnqueuer
 }
 
 // WithAlertManager allows configuring a custom alert manager.
@@ -32,5 +36,18 @@ func WithSlackApp(app *slack.App) Option {
 func WithAPIKey(key string) Option {
 	return func(opts *options) {
 		opts.apiKey = key
+	}
+}
+
+// RunEnqueuer enqueues a run of a package. *scheduler.Scheduler implements it.
+type RunEnqueuer interface {
+	Enqueue(ctx context.Context, packageName string, meta tester.RunMeta, args ...string) (*tester.Run, error)
+}
+
+// WithRunEnqueuer enables POST /api/packages/{package_name}/runs, which
+// triggers a run on demand.
+func WithRunEnqueuer(e RunEnqueuer) Option {
+	return func(opts *options) {
+		opts.runner = e
 	}
 }
