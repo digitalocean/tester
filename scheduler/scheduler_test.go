@@ -284,3 +284,20 @@ func TestScheduleRuns_MarksRunsAsScheduled(t *testing.T) {
 
 	require.NoError(t, s.scheduleRuns(context.Background()))
 }
+
+func TestDeleteOldRuns(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mockDB := db.NewMockDB(ctrl)
+	s := NewScheduler(mockDB, nil, WithRetention(24*time.Hour))
+
+	mockDB.EXPECT().
+		DeleteRunsFinishedBefore(gomock.Any(), gomock.Any(), retentionBatch).
+		DoAndReturn(func(_ context.Context, cutoff time.Time, _ int) (int, error) {
+			assert.True(t, time.Since(cutoff) > 23*time.Hour && time.Since(cutoff) < 25*time.Hour)
+			return 3, nil
+		})
+	require.NoError(t, s.deleteOldRuns(context.Background()))
+
+	mockDB.EXPECT().DeleteRunsFinishedBefore(gomock.Any(), gomock.Any(), retentionBatch).Return(0, errors.New("boom"))
+	require.ErrorContains(t, s.deleteOldRuns(context.Background()), "boom")
+}

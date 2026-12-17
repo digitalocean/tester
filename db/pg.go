@@ -406,6 +406,27 @@ func (p *PG) DeleteRun(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+// DeleteRunsFinishedBefore deletes a batch in one statement, so a run and its
+// tests go together. tests has no foreign key to runs, hence the explicit
+// delete. SKIP LOCKED keeps concurrent replicas from waiting on each other.
+func (p *PG) DeleteRunsFinishedBefore(ctx context.Context, cutoff time.Time, limit int) (int, error) {
+	tag, err := p.pool.Exec(ctx, `
+WITH old AS (
+	SELECT id FROM runs
+	WHERE finished_at IS NOT NULL AND finished_at < $1
+	ORDER BY finished_at
+	LIMIT $2
+	FOR UPDATE SKIP LOCKED
+), dt AS (
+	DELETE FROM tests WHERE run_id IN (SELECT id FROM old)
+)
+DELETE FROM runs WHERE id IN (SELECT id FROM old)`, cutoff, limit)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 func (p *PG) CompleteRun(ctx context.Context, id uuid.UUID) error {
 	q := psq.Update("runs").
 		Set("finished_at", sql.NullTime{Valid: true, Time: p.now()}).

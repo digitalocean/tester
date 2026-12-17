@@ -100,6 +100,21 @@ func (mr *MockDBMockRecorder) DeleteRun(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteRun", reflect.TypeOf((*MockDB)(nil).DeleteRun), ctx, id)
 }
 
+// DeleteRunsFinishedBefore mocks base method.
+func (m *MockDB) DeleteRunsFinishedBefore(ctx context.Context, cutoff time.Time, limit int) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteRunsFinishedBefore", ctx, cutoff, limit)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteRunsFinishedBefore indicates an expected call of DeleteRunsFinishedBefore.
+func (mr *MockDBMockRecorder) DeleteRunsFinishedBefore(ctx, cutoff, limit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteRunsFinishedBefore", reflect.TypeOf((*MockDB)(nil).DeleteRunsFinishedBefore), ctx, cutoff, limit)
+}
+
 // EnqueueRun mocks base method.
 func (m *MockDB) EnqueueRun(ctx context.Context, run *tester.Run) error {
 	m.ctrl.T.Helper()
