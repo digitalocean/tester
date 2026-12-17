@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -151,8 +152,6 @@ var serveCmd = &cobra.Command{
 		log.Printf("scheduler: run_timeout=%s run_delay=%s max_resets=%d packages=%d",
 			scheduler.RunTimeout(), scheduler.RunDelay(), scheduler.MaxResets(), len(cfg.Packages))
 
-		httpOpts = append(httpOpts, testerhttp.WithRunEnqueuer(scheduler))
-
 		log.Print("configuring alert manager")
 		var (
 			alerters []alerting.Alerter
@@ -202,6 +201,24 @@ var serveCmd = &cobra.Command{
 			Handler: mux,
 		}
 
+		var adminServer *http.Server
+		if addr := viper.GetString("serve-admin-addr"); addr != "" {
+			if err := requireLoopback(addr); err != nil {
+				log.Fatalf("invalid admin-addr: %s", err)
+			}
+			adminListener, err := net.Listen("tcp", addr)
+			if err != nil {
+				log.Fatalf("failed to listen on admin address %s: %s", addr, err)
+			}
+			adminServer = &http.Server{Handler: testerhttp.NewAdminHandler(scheduler)}
+			go func() {
+				log.Printf("admin API on %s (loopback only)", addr)
+				if err := adminServer.Serve(adminListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					log.Printf("admin server: %s", err)
+				}
+			}()
+		}
+
 		done := make(chan os.Signal, 1)
 		signal.Notify(done, syscall.SIGINT, syscall.SIGTERM)
 		ctx, cancel := context.WithCancel(context.Background())
@@ -220,6 +237,9 @@ var serveCmd = &cobra.Command{
 				defer cancel()
 
 				var eg errgroup.Group
+				if adminServer != nil {
+					eg.Go(func() error { return adminServer.Shutdown(shutdownCtx) })
+				}
 				eg.Go(func() error {
 					log.Printf("attempting to shutdown http server")
 					return httpServer.Shutdown(shutdownCtx)
@@ -280,6 +300,9 @@ func init() {
 	serveCmd.Flags().Bool("migrate-on-start", true, "Apply pending database migrations at startup. Set false when `tester migrate` runs them in a pre-deploy job; the server then only verifies the schema is current.")
 	viper.BindPFlag("serve-migrate-on-start", serveCmd.Flags().Lookup("migrate-on-start"))
 
+	serveCmd.Flags().String("admin-addr", "127.0.0.1:8081", "Loopback address for the operator-only admin API (trigger a run). Must be a loopback IP. Empty disables it.")
+	viper.BindPFlag("serve-admin-addr", serveCmd.Flags().Lookup("admin-addr"))
+
 	serveCmd.Flags().String("api-key", "", "Symmetric key for API Auth")
 	viper.BindPFlag("serve-api-key", serveCmd.Flags().Lookup("api-key"))
 
@@ -313,6 +336,20 @@ func configureOktaAuth(errorWriter func(w http.ResponseWriter, r *http.Request, 
 		issuer != "" &&
 		redirectURI != "" {
 		return okta.NewAuthHandler([]byte(sessionKey), clientID, clientSecret, issuer, redirectURI, errorWriter)
+	}
+	return nil
+}
+
+// requireLoopback rejects an address that is not a loopback IP literal, so the
+// unauthenticated admin API can never be bound to a reachable interface.
+func requireLoopback(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("%q is not a loopback IP address", addr)
 	}
 	return nil
 }

@@ -32,24 +32,14 @@ func (f *fakeEnqueuer) Enqueue(_ context.Context, pkg string, meta tester.RunMet
 	return &tester.Run{ID: uuid.New(), Package: pkg, EnqueuedAt: time.Now()}, nil
 }
 
-func triggerServer(t *testing.T, key string, f *fakeEnqueuer) *httptest.Server {
-	ctrl := gomock.NewController(t)
-	opts := []Option{WithRunEnqueuer(f)}
-	if key != "" {
-		opts = append(opts, WithAPIKey(key))
-	}
-	ts := httptest.NewServer(NewAPIHandler(db.NewMockDB(ctrl), nil, opts...))
+func triggerServer(t *testing.T, f *fakeEnqueuer) *httptest.Server {
+	ts := httptest.NewServer(NewAdminHandler(f))
 	t.Cleanup(ts.Close)
 	return ts
 }
 
-func postTrigger(t *testing.T, ts *httptest.Server, pkg, body string, auth bool) *http.Response {
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/api/packages/%s/runs", ts.URL, pkg), strings.NewReader(body))
-	require.NoError(t, err)
-	if auth {
-		req.SetBasicAuth("user", testKey)
-	}
-	resp, err := ts.Client().Do(req)
+func postTrigger(t *testing.T, ts *httptest.Server, pkg, body string) *http.Response {
+	resp, err := ts.Client().Post(fmt.Sprintf("%s/admin/packages/%s/runs", ts.URL, pkg), "application/json", strings.NewReader(body))
 	require.NoError(t, err)
 	t.Cleanup(func() { resp.Body.Close() })
 	return resp
@@ -57,9 +47,9 @@ func postTrigger(t *testing.T, ts *httptest.Server, pkg, body string, auth bool)
 
 func TestTriggerRun(t *testing.T) {
 	f := &fakeEnqueuer{}
-	ts := triggerServer(t, testKey, f)
+	ts := triggerServer(t, f)
 
-	resp := postTrigger(t, ts, "agents", `{"args":["-region=nyc3"],"requested_by":"mars-admin:alice","reason":"retest","labels":{"team":"acme"}}`, true)
+	resp := postTrigger(t, ts, "agents", `{"args":["-region=nyc3"],"requested_by":"mars-admin:alice","reason":"retest","labels":{"team":"acme"}}`)
 	require.Equal(t, http.StatusAccepted, resp.StatusCode)
 	require.Equal(t, "agents", f.pkg)
 	require.Equal(t, []string{"-region=nyc3"}, f.args)
@@ -68,18 +58,10 @@ func TestTriggerRun(t *testing.T) {
 
 func TestTriggerRun_EmptyBody(t *testing.T) {
 	f := &fakeEnqueuer{}
-	ts := triggerServer(t, testKey, f)
-	resp := postTrigger(t, ts, "agents", ``, true)
+	ts := triggerServer(t, f)
+	resp := postTrigger(t, ts, "agents", ``)
 	require.Equal(t, http.StatusAccepted, resp.StatusCode)
 	require.Equal(t, tester.TriggerAPI, f.meta.Trigger)
-}
-
-func TestTriggerRun_RequiresAuth(t *testing.T) {
-	f := &fakeEnqueuer{}
-	ts := triggerServer(t, testKey, f)
-	resp := postTrigger(t, ts, "agents", `{}`, false)
-	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-	require.Empty(t, f.pkg)
 }
 
 func TestTriggerRun_Errors(t *testing.T) {
@@ -99,16 +81,20 @@ func TestTriggerRun_Errors(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			ts := triggerServer(t, testKey, &fakeEnqueuer{err: tc.err})
-			require.Equal(t, tc.want, postTrigger(t, ts, "agents", tc.body, true).StatusCode)
+			ts := triggerServer(t, &fakeEnqueuer{err: tc.err})
+			require.Equal(t, tc.want, postTrigger(t, ts, "agents", tc.body).StatusCode)
 		})
 	}
 }
 
-func TestTriggerRun_NotRegisteredWithoutEnqueuer(t *testing.T) {
+func TestAdminHandler_NotOnPublicAPI(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	ts := httptest.NewServer(NewAPIHandler(db.NewMockDB(ctrl), nil))
 	defer ts.Close()
-	resp := postTrigger(t, ts, "agents", `{}`, false)
-	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+	for _, path := range []string{"/api/packages/agents/runs", "/admin/packages/agents/runs"} {
+		resp, err := ts.Client().Post(ts.URL+path, "application/json", strings.NewReader(`{}`))
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, http.StatusNotFound, resp.StatusCode, path)
+	}
 }
