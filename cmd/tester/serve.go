@@ -1,6 +1,9 @@
 package main
 
 import (
+	// Embedded so a package's timezone works on an image without tzdata.
+	_ "time/tzdata"
+
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -44,6 +47,10 @@ var serveCmd = &cobra.Command{
 		err = json.NewDecoder(file).Decode(&cfg)
 		if err != nil {
 			log.Fatalf("failed to parse config (%s): %s", configPath, err)
+		}
+
+		if err := scheduler.ValidatePackages(cfg.Packages); err != nil {
+			log.Fatalf("invalid config (%s): %s", configPath, err)
 		}
 
 		for _, pkg := range cfg.Packages {

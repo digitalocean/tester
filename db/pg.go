@@ -277,6 +277,23 @@ func (p *PG) StartRun(ctx context.Context, id uuid.UUID, runner string) error {
 // number of server replicas calling this concurrently converge on exactly one
 // run per package per interval without process-local state.
 func (p *PG) ScheduleRun(ctx context.Context, run *tester.Run, minInterval time.Duration) (bool, error) {
+	return p.scheduleRun(ctx, run, func(lastEnqueuedAt time.Time) bool {
+		return p.now().Sub(lastEnqueuedAt) >= minInterval
+	})
+}
+
+// ScheduleRunAt enqueues run only if the package has no unfinished run and no
+// run has been enqueued since due, under the same per-package lock as
+// ScheduleRun.
+func (p *PG) ScheduleRunAt(ctx context.Context, run *tester.Run, due time.Time) (bool, error) {
+	return p.scheduleRun(ctx, run, func(lastEnqueuedAt time.Time) bool {
+		return lastEnqueuedAt.Before(due)
+	})
+}
+
+// scheduleRun inserts run if the package has nothing unfinished and, when it
+// has run before, ok(time of its most recent run) holds.
+func (p *PG) scheduleRun(ctx context.Context, run *tester.Run, ok func(lastEnqueuedAt time.Time) bool) (bool, error) {
 	scheduled := false
 	err := p.tx(ctx, func(tx pgx.Tx) error {
 		// hashtext returns int4, which pg_advisory_xact_lock(bigint) accepts.
@@ -299,7 +316,7 @@ func (p *PG) ScheduleRun(ctx context.Context, run *tester.Run, minInterval time.
 		if pending > 0 {
 			return nil
 		}
-		if lastEnqueuedAt.Valid && p.now().Sub(lastEnqueuedAt.Time) < minInterval {
+		if lastEnqueuedAt.Valid && !ok(lastEnqueuedAt.Time) {
 			return nil
 		}
 
