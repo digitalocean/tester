@@ -81,6 +81,8 @@ const (
 	TriggerManual = "manual"
 	// TriggerSlack is a run started with the Slack command.
 	TriggerSlack = "slack"
+	// TriggerAPI marks a run enqueued through the trigger API.
+	TriggerAPI = "api"
 )
 
 // RunMeta is additional metadata associated with the run.

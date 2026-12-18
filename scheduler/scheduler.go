@@ -120,6 +120,12 @@ func (s *Scheduler) Schedule(ctx context.Context, packageName string, args ...st
 	return s.Enqueue(ctx, packageName, tester.RunMeta{Trigger: tester.TriggerManual}, args...)
 }
 
+// ErrUnknownPackage is returned by Enqueue for a package that is not configured.
+var ErrUnknownPackage = errors.New("unknown package")
+
+// ErrBadRunOptions is returned by Enqueue when the run arguments do not parse.
+var ErrBadRunOptions = errors.New("invalid run options")
+
 // Enqueue enqueues a run of packageName now with meta recorded on the run.
 // Only the enqueue-time fields of meta are used: Runner is ignored, because a
 // runner has not claimed the run yet.
@@ -127,7 +133,7 @@ func (s *Scheduler) Enqueue(ctx context.Context, packageName string, meta tester
 	meta.Runner = ""
 	pkg, exists := s.Packages[packageName]
 	if !exists {
-		return nil, fmt.Errorf("unknown package: %s", packageName)
+		return nil, fmt.Errorf("%w: %s", ErrUnknownPackage, packageName)
 	}
 
 	fs := flag.NewFlagSet(packageName, flag.ContinueOnError)
@@ -137,7 +143,7 @@ func (s *Scheduler) Enqueue(ctx context.Context, packageName string, meta tester
 	}
 	err := fs.Parse(args)
 	if err != nil {
-		return nil, fmt.Errorf("parsing run options: %w", err)
+		return nil, fmt.Errorf("%w: %v", ErrBadRunOptions, err)
 	}
 
 	var runArgs []string

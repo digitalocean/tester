@@ -334,3 +334,23 @@ make generate      # regenerate db/db_mock.go after changing db.DB
 ```
 
 `db` tests are skipped when `PG_DSN` is unset.
+
+## Triggering a run from the container
+
+`tester serve` also listens on a loopback-only admin address
+(`--admin-addr`, default `127.0.0.1:8081`, empty disables it). It is not
+reachable from the network and has no authentication of its own: getting to it
+takes a shell in the container, which DigitalOcean authenticates and audits.
+
+```sh
+doctl apps exec <app-id> --component <component>
+curl -s -X POST localhost:8081/admin/packages/agents/runs \
+  -d '{"args": ["-region=nyc3"], "requested_by": "alice", "reason": "retest after deploy", "labels": {"team": "acme"}}'
+```
+
+The body is optional. The run is recorded with trigger `api`; `requested_by`
+is whatever the caller says. Responses: `202` with `run_id`, `404` unknown
+package, `400` bad arguments or oversized fields. The address must be a
+loopback IP or the server refuses to start. It is not on the public listener,
+so `/api/packages/{name}/runs` does not exist.
+
