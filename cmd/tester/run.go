@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -46,9 +48,31 @@ var runCmd = &cobra.Command{
 			opts = append(opts, runner.WithPackageBlacklist(packageBlacklist))
 		}
 
-		runner, err := runner.New(opts...)
-		if err != nil {
-			log.Fatalf("failed to construct runner: %s", err)
+		concurrency := viper.GetInt("run-concurrency")
+		if concurrency < 1 {
+			log.Fatalf("--concurrency must be at least 1, got %d", concurrency)
+		}
+		// With one runner nothing changes. With several that download test
+		// binaries, each gets its own subdirectory of the given path, so they
+		// do not write the same files at the same time. Runners that only use
+		// binaries that are already there share the path.
+		testBinsPath := viper.GetString("run-test-bins-path")
+		perSlotDirs := concurrency > 1 && testBinsPath != "" && !viper.GetBool("run-local-test-bins-only")
+		slots := make([]slot, 0, concurrency)
+		for i := 0; i < concurrency; i++ {
+			slotOpts := append([]runner.Option(nil), opts...)
+			if perSlotDirs {
+				dir := filepath.Join(testBinsPath, fmt.Sprintf("slot-%d", i))
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					log.Fatalf("failed to create test binary directory %s: %s", dir, err)
+				}
+				slotOpts = append(slotOpts, runner.WithTestBinsPath(dir))
+			}
+			r, err := runner.New(slotOpts...)
+			if err != nil {
+				log.Fatalf("failed to construct runner: %s", err)
+			}
+			slots = append(slots, r)
 		}
 
 		c := make(chan os.Signal, 1)
@@ -64,12 +88,12 @@ var runCmd = &cobra.Command{
 				defer cancel()
 
 				log.Printf("attempting to stop runner...")
-				runner.Stop(ctx)
+				stopAll(ctx, slots)
 			}
 		}()
 
-		log.Printf("starting test runner")
-		runner.Run()
+		log.Printf("starting test runner (%d at a time)", concurrency)
+		runAll(slots)
 		log.Printf("ending test runner")
 	},
 }
@@ -86,6 +110,9 @@ func init() {
 
 	runCmd.Flags().Bool("local-test-bins-only", false, "Disables downloading remote test binaries")
 	viper.BindPFlag("run-local-test-bins-only", runCmd.Flags().Lookup("local-test-bins-only"))
+
+	runCmd.Flags().Int("concurrency", 1, "How many runs this process works on at the same time")
+	viper.BindPFlag("run-concurrency", runCmd.Flags().Lookup("concurrency"))
 
 	runCmd.Flags().StringSlice("packages-include", nil, "Whitelist of packages to include for claiming")
 	viper.BindPFlag("run-packages-include", runCmd.Flags().Lookup("packages-include"))

@@ -191,7 +191,18 @@ tester run \
   --packages-exclude pkg3
 ```
 
-Flags can be set as `RUN_*` environment variables.
+Flags can be set as `RUN_*` environment variables. List values such as
+`RUN_PACKAGES_INCLUDE` are separated by **spaces** in the environment (a comma
+makes one name that matches nothing); on the command line use commas.
+
+`--concurrency N` (`RUN_CONCURRENCY=N`, default 1) makes one process work on N
+runs at the same time, each with its own runner. Use it when the tests mostly
+wait on remote services, so one instance with a low CPU and memory use can
+serve several runs instead of running one idle process per instance. Each run
+is still one test binary process, so size the instance for N of them at once.
+With `--test-bins-path` and N above 1, runners that download binaries each use
+a `slot-<i>` subdirectory; with `--local-test-bins-only` they share the path. On shutdown all runners stop together and share the one minute
+given to runs in flight.
 
 How a run's outcome is recorded:
 
