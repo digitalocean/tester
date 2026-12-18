@@ -1183,3 +1183,47 @@ func TestPG_RunMetadata(t *testing.T) {
 		assert.Equal(t, tester.RunMeta{}, got.Meta)
 	})
 }
+
+func TestPG_ScheduleRunAt(t *testing.T) {
+	ctx := context.Background()
+
+	withPG(t, func(tb testing.TB, pg *PG) {
+		t0 := time.Now().UTC().Truncate(time.Millisecond)
+		due := t0
+		newRun := func(at time.Time) *tester.Run {
+			return &tester.Run{ID: uuid.New(), Package: "daily", EnqueuedAt: at}
+		}
+
+		// Nothing has run yet: due, so it runs.
+		first := newRun(t0.Add(time.Second))
+		scheduled, err := pg.ScheduleRunAt(ctx, first, due)
+		require.NoError(t, err)
+		assert.True(t, scheduled)
+
+		// Offered again for the same due time while the first is unfinished,
+		// then after it finishes: both skipped, the schedule is already served.
+		scheduled, err = pg.ScheduleRunAt(ctx, newRun(t0.Add(2*time.Second)), due)
+		require.NoError(t, err)
+		assert.False(t, scheduled, "unfinished run")
+
+		require.NoError(t, pg.StartRun(ctx, first.ID, "runner"))
+		require.NoError(t, pg.CompleteRun(ctx, first.ID))
+		scheduled, err = pg.ScheduleRunAt(ctx, newRun(t0.Add(3*time.Second)), due)
+		require.NoError(t, err)
+		assert.False(t, scheduled, "a run was already enqueued since the due time")
+
+		// The next due time arrives: it runs once, whoever asks first.
+		next := due.Add(24 * time.Hour)
+		scheduled, err = pg.ScheduleRunAt(ctx, newRun(next.Add(time.Second)), next)
+		require.NoError(t, err)
+		assert.True(t, scheduled)
+		scheduled, err = pg.ScheduleRunAt(ctx, newRun(next.Add(2*time.Second)), next)
+		require.NoError(t, err)
+		assert.False(t, scheduled)
+
+		// Other packages are independent.
+		scheduled, err = pg.ScheduleRunAt(ctx, &tester.Run{ID: uuid.New(), Package: "other", EnqueuedAt: t0}, due)
+		require.NoError(t, err)
+		assert.True(t, scheduled)
+	})
+}

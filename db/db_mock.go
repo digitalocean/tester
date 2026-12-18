@@ -305,3 +305,18 @@ func (mr *MockDBMockRecorder) ScheduleRun(ctx, run, minInterval any) *gomock.Cal
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ScheduleRun", reflect.TypeOf((*MockDB)(nil).ScheduleRun), ctx, run, minInterval)
 }
+
+// ScheduleRunAt mocks base method.
+func (m *MockDB) ScheduleRunAt(ctx context.Context, run *tester.Run, due time.Time) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ScheduleRunAt", ctx, run, due)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ScheduleRunAt indicates an expected call of ScheduleRunAt.
+func (mr *MockDBMockRecorder) ScheduleRunAt(ctx, run, due any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ScheduleRunAt", reflect.TypeOf((*MockDB)(nil).ScheduleRunAt), ctx, run, due)
+}

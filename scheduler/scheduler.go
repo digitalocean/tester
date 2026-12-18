@@ -14,6 +14,7 @@ import (
 	"github.com/digitalocean/tester/db"
 	"github.com/digitalocean/tester/telemetry"
 	"github.com/google/uuid"
+	"github.com/robfig/cron/v3"
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 )
@@ -70,6 +71,9 @@ type Scheduler struct {
 	runTimeout time.Duration
 	maxResets  int
 	db         db.DB
+	// schedules holds the parsed cron schedule of each package that has one.
+	schedules map[string]cron.Schedule
+	now       func() time.Time
 }
 
 // NewScheduler constructs a new scheduler.
@@ -81,9 +85,18 @@ func NewScheduler(db db.DB, packages []*tester.Package, opts ...Option) *Schedul
 		runDelay:   DefaultRunDelay,
 		runTimeout: DefaultRunTimeout,
 		maxResets:  DefaultMaxResets,
+		schedules:  make(map[string]cron.Schedule),
+		now:        time.Now,
 	}
 	for _, pkg := range packages {
 		scheduler.Packages[pkg.Name] = pkg
+		// ValidatePackages rejects a bad schedule at startup. One that gets
+		// here anyway is left out, and the package falls back to run_delay.
+		if sched, err := parseSchedule(pkg); err != nil {
+			log.Printf("ignoring schedule of package %s: %s", pkg.Name, err)
+		} else if sched != nil {
+			scheduler.schedules[pkg.Name] = sched
+		}
 	}
 
 	for _, opt := range opts {
@@ -215,13 +228,26 @@ func (s *Scheduler) scheduleRuns(ctx context.Context) error {
 				args = append(args, o.String())
 			}
 		}
-		scheduled, err := s.db.ScheduleRun(ctx, &tester.Run{
+		run := &tester.Run{
 			ID:         uuid.New(),
 			Package:    pkg.Name,
 			Args:       args,
 			Meta:       tester.RunMeta{Trigger: tester.TriggerSchedule},
-			EnqueuedAt: time.Now(),
-		}, runDelay)
+			EnqueuedAt: s.now(),
+		}
+		var (
+			scheduled bool
+			err       error
+		)
+		if sched, ok := s.schedules[pkg.Name]; ok {
+			due, ok := latestFire(sched, s.now(), CronGrace)
+			if !ok {
+				continue
+			}
+			scheduled, err = s.db.ScheduleRunAt(ctx, run, due)
+		} else {
+			scheduled, err = s.db.ScheduleRun(ctx, run, runDelay)
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("scheduling %s: %w", pkg.Name, err))
 			continue
@@ -268,13 +294,14 @@ func (s *Scheduler) resetStaleRuns(ctx context.Context) error {
 			continue
 		}
 
-		if time.Since(run.StartedAt) <= s.runTimeout {
+		runTimeout, maxResets := s.limits(run.Package)
+		if time.Since(run.StartedAt) <= runTimeout {
 			continue
 		}
 
-		if run.ResetCount >= s.maxResets {
+		if run.ResetCount >= maxResets {
 			msg := fmt.Sprintf("Run exceeded the %s run timeout %d time(s) and was not retried again (runner: %q).",
-				s.runTimeout, run.ResetCount+1, run.Meta.Runner)
+				runTimeout, run.ResetCount+1, run.Meta.Runner)
 			err = s.db.FailRun(ctx, run.ID, msg)
 			if err != nil {
 				return fmt.Errorf("failing timed out run %s (%s): %w", run.ID, run.Package, err)
@@ -298,7 +325,7 @@ func (s *Scheduler) resetStaleRuns(ctx context.Context) error {
 		}
 		telemetry.RunReset.Add(ctx, 1, telemetry.PackageAttrs(run.Package,
 			telemetry.AttrPackage.String(run.Package), telemetry.AttrResult.String(telemetry.ResultReset)))
-		log.Printf("reset run %s (%s): exceeded run timeout, attempt %d of %d", run.Package, run.ID, run.ResetCount+2, s.maxResets+1)
+		log.Printf("reset run %s (%s): exceeded run timeout, attempt %d of %d", run.Package, run.ID, run.ResetCount+2, maxResets+1)
 	}
 
 	return nil

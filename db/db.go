@@ -30,6 +30,11 @@ type DB interface {
 	// its last run was enqueued at least minInterval ago. Safe to call from
 	// any number of server replicas concurrently.
 	ScheduleRun(ctx context.Context, run *tester.Run, minInterval time.Duration) (scheduled bool, err error)
+	// ScheduleRunAt adds a run only if the package has no unfinished run and
+	// no run has been enqueued since due. It is the cron counterpart of
+	// ScheduleRun: due is the time the schedule last called for a run, so any
+	// number of callers converge on one run per due time.
+	ScheduleRunAt(ctx context.Context, run *tester.Run, due time.Time) (scheduled bool, err error)
 	// ClaimRun atomically assigns the oldest claimable run to runner, or
 	// returns ErrNotFound. Concurrent claimers never receive the same run.
 	ClaimRun(ctx context.Context, runner string, include, exclude []string) (*tester.Run, error)

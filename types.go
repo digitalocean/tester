@@ -113,6 +113,19 @@ type Package struct {
 	SHA256Sum string        `json:"sha256sum"`
 	RunDelay  time.Duration `json:"run_delay"`
 	Options   []Option      `json:"options"`
+	// Schedule is an optional cron expression ("0 9 * * *", "@daily") that
+	// replaces run_delay for this package: instead of running again a fixed
+	// time after the last run, it runs at the times the expression names.
+	Schedule string `json:"schedule,omitempty"`
+	// Timezone is the IANA location Schedule is read in, for example
+	// "America/Los_Angeles". Default UTC. Only valid with Schedule.
+	Timezone string `json:"timezone,omitempty"`
+	// RunTimeout overrides the scheduler's run_timeout for this package: how
+	// long a claimed run may go without finishing before it is reset. A Go
+	// duration string such as "3h".
+	RunTimeout string `json:"run_timeout,omitempty"`
+	// MaxResets overrides the scheduler's max_resets for this package.
+	MaxResets *int `json:"max_resets,omitempty"`
 	// MetricLabels are extra attributes added to every metric recorded for
 	// this package, for example {"tier": "fast"}. Names are free-form;
 	// tester does not interpret them.

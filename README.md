@@ -27,7 +27,11 @@ fork is tracked under Jira epic
       "name": "pkg",                       // test package name
       "path": "/opt/tester/bin/pkg.test",  // path to the compiled test binary
       "metric_labels": { "tier": "fast" }, // optional: extra attributes on this package's metrics
-      "run_delay": "15m",                  // optional: minimum time between scheduled runs of this package
+      "run_delay": 900000000000,           // optional: minimum time between scheduled runs of this package, in nanoseconds (15m here)
+      "schedule": "0 9 * * *",             // optional: cron expression; replaces run_delay for this package
+      "timezone": "America/Los_Angeles",   // optional: zone the schedule is read in (default UTC)
+      "run_timeout": "3h",                 // optional: this package's own run timeout
+      "max_resets": 1,                     // optional: this package's own reset limit
       "options": [                         // test binary flags the UI/Slack command may set
         { "name": "test.timeout", "description": "Maximum time tests can run for", "default": "1m" }
       ]
@@ -70,6 +74,23 @@ enqueued only when it has no unfinished run and its last run was enqueued at
 least `run_delay` ago, under a per-package advisory lock. Runners claim with a
 single `UPDATE ... FOR UPDATE SKIP LOCKED`. Both `web` and `worker` can
 therefore run with any number of replicas.
+
+A package with a `schedule` runs at the times the cron expression names instead
+of a fixed time after its last run. The expression is the standard five fields
+(minute, hour, day of month, month, day of week) or a descriptor such as
+`@daily`, read in `timezone` (UTC when unset; `@every` is not supported, use `run_delay`), so `0 9 * * *` in
+`America/Los_Angeles` is 9 a.m. on both sides of a daylight saving change. The
+same database lock keeps replicas from enqueuing a fire twice: a fire is served
+once a run has been enqueued since it, and not while the package has an
+unfinished run. A fire that could not run on time, because every server was down
+or the previous run was still going, runs as soon as that stops being true, but
+only up to an hour late (`scheduler.CronGrace`); after that it is skipped.
+Settings are checked when the server starts, so a typo stops it there. Manual
+runs and runs without a schedule behave as before.
+
+A package may also set its own `run_timeout` and `max_resets`, which replace the
+`scheduler` values for its runs. A long-running package can have hours without
+loosening the limit for every other package.
 
 ### Server
 
