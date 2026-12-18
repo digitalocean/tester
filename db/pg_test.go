@@ -1183,3 +1183,41 @@ func TestPG_RunMetadata(t *testing.T) {
 		assert.Equal(t, tester.RunMeta{}, got.Meta)
 	})
 }
+
+func TestPG_DeleteRunsFinishedBefore(t *testing.T) {
+	ctx := context.Background()
+
+	withPG(t, func(tb testing.TB, pg *PG) {
+		mk := func(finished bool) *tester.Run {
+			run := &tester.Run{ID: uuid.New(), Package: "pkg"}
+			require.NoError(t, pg.EnqueueRun(ctx, run))
+			require.NoError(t, pg.AddTest(ctx, &tester.Test{ID: uuid.New(), RunID: run.ID, Package: "pkg", Result: &tester.T{TB: tester.TB{Name: "t", State: tester.TBStatePassed}}}))
+			if finished {
+				_, err := pg.ClaimRun(ctx, "r", []string{"pkg"}, nil)
+				require.NoError(t, err)
+				require.NoError(t, pg.CompleteRun(ctx, run.ID))
+			}
+			return run
+		}
+		old := mk(true)
+		pending := mk(false)
+
+		// Nothing finished before a cutoff in the past.
+		n, err := pg.DeleteRunsFinishedBefore(ctx, time.Now().Add(-time.Hour), 10)
+		require.NoError(t, err)
+		assert.Equal(t, 0, n)
+
+		n, err = pg.DeleteRunsFinishedBefore(ctx, time.Now().Add(time.Hour), 10)
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+
+		_, err = pg.GetRun(ctx, old.ID)
+		assert.Equal(t, ErrNotFound, err)
+		tests, err := pg.ListTests(ctx, 100)
+		require.NoError(t, err)
+		require.Len(t, tests, 1)
+		assert.Equal(t, pending.ID, tests[0].RunID)
+		_, err = pg.GetRun(ctx, pending.ID)
+		require.NoError(t, err)
+	})
+}

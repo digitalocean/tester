@@ -18,6 +18,9 @@ type schedulerConfig struct {
 	// MaxResets is how many times a run is reset for exceeding run_timeout
 	// before it is failed. Default 2. nil means default.
 	MaxResets *int `json:"max_resets"`
+	// Retention deletes runs, and their tests, that finished longer ago
+	// than this (Go duration string, e.g. "720h"). Empty keeps everything.
+	Retention string `json:"retention"`
 }
 
 type slackConfig struct {

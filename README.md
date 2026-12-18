@@ -313,3 +313,11 @@ make generate      # regenerate db/db_mock.go after changing db.DB
 ```
 
 `db` tests are skipped when `PG_DSN` is unset.
+
+## Retention
+
+By default finished runs and their test results are kept forever. Set
+`scheduler.retention` (a Go duration such as `"720h"`) to have the scheduler
+delete runs that finished longer ago than that, together with their tests, in
+batches of 500 per tick. Unfinished runs are never deleted. Deleting is
+permanent, and the first tick after enabling it works through any backlog.

@@ -45,6 +45,18 @@ func WithMaxResets(n int) Option {
 	}
 }
 
+// WithRetention enables deleting runs, and their tests, that finished longer
+// ago than d. Zero, the default, keeps everything.
+func WithRetention(d time.Duration) Option {
+	return func(s *Scheduler) {
+		s.retention = d
+	}
+}
+
+// retentionBatch is how many runs one tick deletes at most. Ticks come every
+// few seconds, so a backlog drains steadily without long locks.
+const retentionBatch = 500
+
 // DefaultRunDelay is the minimum interval between scheduled runs of a package
 // when neither the package nor the scheduler configures one.
 const DefaultRunDelay = 5 * time.Minute
@@ -69,6 +81,7 @@ type Scheduler struct {
 	runDelay   time.Duration
 	runTimeout time.Duration
 	maxResets  int
+	retention  time.Duration
 	db         db.DB
 }
 
@@ -173,11 +186,15 @@ func (s *Scheduler) Run() {
 // a tick only ever shows the first error.
 func (s *Scheduler) tick(ctx context.Context) error {
 	var eg errgroup.Group
-	for task, fn := range map[string]func(context.Context) error{
+	tasks := map[string]func(context.Context) error{
 		"schedule": s.scheduleRuns,
 		"reset":    s.resetStaleRuns,
 		"cleanup":  s.cleanupUnprocessableRuns,
-	} {
+	}
+	if s.retention > 0 {
+		tasks["retention"] = s.deleteOldRuns
+	}
+	for task, fn := range tasks {
 		eg.Go(func() error {
 			err := fn(ctx)
 			result := telemetry.ResultOK
@@ -190,6 +207,17 @@ func (s *Scheduler) tick(ctx context.Context) error {
 		})
 	}
 	return eg.Wait()
+}
+
+func (s *Scheduler) deleteOldRuns(ctx context.Context) error {
+	n, err := s.db.DeleteRunsFinishedBefore(ctx, time.Now().Add(-s.retention), retentionBatch)
+	if err != nil {
+		return fmt.Errorf("deleting old runs: %w", err)
+	}
+	if n > 0 {
+		log.Printf("retention: deleted %d runs finished more than %s ago", n, s.retention)
+	}
+	return nil
 }
 
 // Stop stops the scheduler.

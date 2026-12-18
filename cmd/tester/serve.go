@@ -140,6 +140,13 @@ var serveCmd = &cobra.Command{
 				}
 				schedulerOpts = append(schedulerOpts, scheduler.WithRunDelay(delay))
 			}
+			if cfg.Scheduler.Retention != "" {
+				retention, err := time.ParseDuration(cfg.Scheduler.Retention)
+				if err != nil || retention <= 0 {
+					log.Fatalf("invalid scheduler.retention: %q", cfg.Scheduler.Retention)
+				}
+				schedulerOpts = append(schedulerOpts, scheduler.WithRetention(retention))
+			}
 			if cfg.Scheduler.MaxResets != nil {
 				if *cfg.Scheduler.MaxResets < 0 {
 					log.Fatalf("invalid scheduler.max_resets: %d", *cfg.Scheduler.MaxResets)

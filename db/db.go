@@ -37,6 +37,10 @@ type DB interface {
 	// increments its reset count.
 	ResetRun(ctx context.Context, id uuid.UUID) error
 	DeleteRun(ctx context.Context, id uuid.UUID) error
+	// DeleteRunsFinishedBefore deletes up to limit runs that finished before
+	// cutoff, together with their tests, and returns how many runs it
+	// deleted. Unfinished runs are never deleted.
+	DeleteRunsFinishedBefore(ctx context.Context, cutoff time.Time, limit int) (int, error)
 	CompleteRun(ctx context.Context, id uuid.UUID) error
 	FailRun(ctx context.Context, id uuid.UUID, errorMessage string) error
 	GetRun(ctx context.Context, id uuid.UUID) (*tester.Run, error)
