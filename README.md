@@ -78,7 +78,7 @@ therefore run with any number of replicas.
 A package with a `schedule` runs at the times the cron expression names instead
 of a fixed time after its last run. The expression is the standard five fields
 (minute, hour, day of month, month, day of week) or a descriptor such as
-`@daily`, read in `timezone` (UTC when unset), so `0 9 * * *` in
+`@daily`, read in `timezone` (UTC when unset; `@every` is not supported, use `run_delay`), so `0 9 * * *` in
 `America/Los_Angeles` is 9 a.m. on both sides of a daylight saving change. The
 same database lock keeps replicas from enqueuing a fire twice: a fire is served
 once a run has been enqueued since it, and not while the package has an

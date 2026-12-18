@@ -60,6 +60,28 @@ func TestLatestFire_ManyFiresReturnsTheLast(t *testing.T) {
 	assert.Equal(t, time.Date(2026, 12, 17, 12, 30, 0, 0, time.UTC), got)
 }
 
+// Without a timezone the schedule is UTC, whatever zone the time it is checked
+// against is in (the library would otherwise read it in that zone).
+func TestLatestFire_DefaultsToUTC(t *testing.T) {
+	sched, err := parseSchedule(&tester.Package{Name: "daily", Schedule: "0 9 * * *"})
+	require.NoError(t, err)
+
+	ny := mustLoc(t, "America/New_York")
+	_, ok := latestFire(sched, time.Date(2026, 12, 17, 9, 0, 3, 0, time.UTC), CronGrace)
+	assert.True(t, ok, "09:00 UTC fires")
+	_, ok = latestFire(sched, time.Date(2026, 12, 17, 4, 0, 3, 0, ny), CronGrace) // 09:00:03 UTC
+	assert.True(t, ok, "the same instant in New York still fires")
+	_, ok = latestFire(sched, time.Date(2026, 12, 17, 9, 0, 3, 0, ny), CronGrace) // 14:00:03 UTC
+	assert.False(t, ok, "09:00 in New York is not 09:00 UTC")
+}
+
+func TestParseSchedule_Descriptors(t *testing.T) {
+	for _, d := range []string{"@hourly", "@daily", "@midnight", "@weekly", "@monthly", "@yearly"} {
+		_, err := parseSchedule(&tester.Package{Name: "p", Schedule: d})
+		assert.NoError(t, err, d)
+	}
+}
+
 func TestValidatePackages(t *testing.T) {
 	three, minusOne := 3, -1
 	require.NoError(t, ValidatePackages([]*tester.Package{
@@ -74,6 +96,8 @@ func TestValidatePackages(t *testing.T) {
 		"bad timezone":         {Name: "p", Schedule: "0 9 * * *", Timezone: "Mars/Olympus"},
 		"timezone alone":       {Name: "p", Timezone: "UTC"},
 		"zone inside schedule": {Name: "p", Schedule: "CRON_TZ=UTC 0 9 * * *"},
+		"every 30m":            {Name: "p", Schedule: "@every 30m"},
+		"every 24h":            {Name: "p", Schedule: "@every 24h"},
 		"bad run timeout":      {Name: "p", RunTimeout: "soon"},
 		"zero run timeout":     {Name: "p", RunTimeout: "0s"},
 		"negative max resets":  {Name: "p", MaxResets: &minusOne},

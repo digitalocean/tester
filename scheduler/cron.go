@@ -32,15 +32,24 @@ func parseSchedule(pkg *tester.Package) (cron.Schedule, error) {
 	if strings.HasPrefix(spec, "CRON_TZ=") || strings.HasPrefix(spec, "TZ=") {
 		return nil, errors.New(`put the time zone in "timezone", not in the schedule`)
 	}
-	if pkg.Timezone != "" {
-		if _, err := time.LoadLocation(pkg.Timezone); err != nil {
-			return nil, fmt.Errorf("timezone %q: %w", pkg.Timezone, err)
-		}
-		spec = "CRON_TZ=" + pkg.Timezone + " " + spec
+	// Without a zone the library reads the schedule in the zone of the time it
+	// is given, which is the server's local zone, so UTC is set explicitly.
+	tz := pkg.Timezone
+	if tz == "" {
+		tz = "UTC"
 	}
+	if _, err := time.LoadLocation(tz); err != nil {
+		return nil, fmt.Errorf("timezone %q: %w", tz, err)
+	}
+	spec = "CRON_TZ=" + tz + " " + spec
 	sched, err := cronParser.Parse(spec)
 	if err != nil {
 		return nil, fmt.Errorf("schedule %q: %w", pkg.Schedule, err)
+	}
+	// "@every 30m" is an interval, not a time on the clock, and latestFire
+	// cannot place it. run_delay is the setting for that.
+	if _, ok := sched.(*cron.SpecSchedule); !ok {
+		return nil, fmt.Errorf("schedule %q: @every is not supported, use run_delay", pkg.Schedule)
 	}
 	return sched, nil
 }
