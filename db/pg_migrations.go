@@ -135,4 +135,19 @@ CREATE INDEX IF NOT EXISTS runs_enqueued_at_started_at_idx ON runs (enqueued_at,
 CREATE INDEX IF NOT EXISTS runs_package_idx ON runs (package);
 `,
 	},
+	{
+		name: "add package_state table",
+		up: `
+CREATE TABLE package_state (
+	package varchar(255) NOT NULL,
+	key varchar(255) NOT NULL,
+	value text NOT NULL,
+	updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (package, key)
+);
+`,
+		down: `
+DROP TABLE package_state;
+`,
+	},
 }

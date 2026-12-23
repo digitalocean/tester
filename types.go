@@ -301,3 +301,12 @@ func (s *PackageSummary) PercentSkippedTests() float64 {
 func (s *PackageSummary) NumTotalTests() int {
 	return s.NumPassedTests() + s.NumFailedTests() + s.NumSkippedTests()
 }
+
+// StateEntry is one named value in a package's key-value state. The state
+// persists across runs of the package; tester stores the value as given and
+// never interprets it.
+type StateEntry struct {
+	Key       string    `json:"key"`
+	Value     string    `json:"value"`
+	UpdatedAt time.Time `json:"updated_at"`
+}

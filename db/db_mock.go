@@ -100,6 +100,20 @@ func (mr *MockDBMockRecorder) DeleteRun(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteRun", reflect.TypeOf((*MockDB)(nil).DeleteRun), ctx, id)
 }
 
+// DeleteState mocks base method.
+func (m *MockDB) DeleteState(ctx context.Context, pkg, key string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteState", ctx, pkg, key)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteState indicates an expected call of DeleteState.
+func (mr *MockDBMockRecorder) DeleteState(ctx, pkg, key any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteState", reflect.TypeOf((*MockDB)(nil).DeleteState), ctx, pkg, key)
+}
+
 // EnqueueRun mocks base method.
 func (m *MockDB) EnqueueRun(ctx context.Context, run *tester.Run) error {
 	m.ctrl.T.Helper()
@@ -141,6 +155,21 @@ func (m *MockDB) GetRun(ctx context.Context, id uuid.UUID) (*tester.Run, error) 
 func (mr *MockDBMockRecorder) GetRun(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetRun", reflect.TypeOf((*MockDB)(nil).GetRun), ctx, id)
+}
+
+// GetState mocks base method.
+func (m *MockDB) GetState(ctx context.Context, pkg, key string) (*tester.StateEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetState", ctx, pkg, key)
+	ret0, _ := ret[0].(*tester.StateEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetState indicates an expected call of GetState.
+func (mr *MockDBMockRecorder) GetState(ctx, pkg, key any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetState", reflect.TypeOf((*MockDB)(nil).GetState), ctx, pkg, key)
 }
 
 // GetTest mocks base method.
@@ -232,6 +261,21 @@ func (mr *MockDBMockRecorder) ListRunsForPackage(ctx, pkg, limit any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRunsForPackage", reflect.TypeOf((*MockDB)(nil).ListRunsForPackage), ctx, pkg, limit)
 }
 
+// ListState mocks base method.
+func (m *MockDB) ListState(ctx context.Context, pkg string) ([]*tester.StateEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListState", ctx, pkg)
+	ret0, _ := ret[0].([]*tester.StateEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListState indicates an expected call of ListState.
+func (mr *MockDBMockRecorder) ListState(ctx, pkg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListState", reflect.TypeOf((*MockDB)(nil).ListState), ctx, pkg)
+}
+
 // ListTests mocks base method.
 func (m *MockDB) ListTests(ctx context.Context, limit int) ([]*tester.Test, error) {
 	m.ctrl.T.Helper()
@@ -319,4 +363,18 @@ func (m *MockDB) ScheduleRunAt(ctx context.Context, run *tester.Run, due time.Ti
 func (mr *MockDBMockRecorder) ScheduleRunAt(ctx, run, due any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ScheduleRunAt", reflect.TypeOf((*MockDB)(nil).ScheduleRunAt), ctx, run, due)
+}
+
+// SetState mocks base method.
+func (m *MockDB) SetState(ctx context.Context, pkg, key, value string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetState", ctx, pkg, key, value)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetState indicates an expected call of SetState.
+func (mr *MockDBMockRecorder) SetState(ctx, pkg, key, value any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetState", reflect.TypeOf((*MockDB)(nil).SetState), ctx, pkg, key, value)
 }
