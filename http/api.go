@@ -75,6 +75,10 @@ func NewAPIHandler(db db.DB, packages []*tester.Package, opts ...Option) *APIHan
 	ar.HandleFunc("/runs/{run_id}/fail", LogHandlerFunc(handler.failRun)).Methods(http.MethodPost)
 	ar.HandleFunc("/packages/{package_name}", LogHandlerFunc(handler.getPackage)).Methods(http.MethodGet)
 	ar.HandleFunc("/packages/{package_name}/download", LogHandlerFunc(handler.downloadPackage)).Methods(http.MethodGet)
+	ar.HandleFunc("/packages/{package_name}/state", LogHandlerFunc(handler.listState)).Methods(http.MethodGet)
+	ar.HandleFunc("/packages/{package_name}/state/{key}", LogHandlerFunc(handler.getState)).Methods(http.MethodGet)
+	ar.HandleFunc("/packages/{package_name}/state/{key}", LogHandlerFunc(handler.setState)).Methods(http.MethodPut)
+	ar.HandleFunc("/packages/{package_name}/state/{key}", LogHandlerFunc(handler.deleteState)).Methods(http.MethodDelete)
 
 	handler.Handler = r
 
