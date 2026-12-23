@@ -227,8 +227,8 @@ curl -u "x:$API_KEY" -X DELETE "$TESTER_ADDR/api/packages/soak/state/paused_at"
 - The package must exist in the server's package list, or the call gets `404`.
 - A `PUT` replaces the value. It does not check the old value, so two runs of
   one package that write the same key at the same time can overwrite each
-  other. Tester runs one run of a package at a time, so this does not
-  happen in normal use.
+  other. Scheduled runs of a package do not overlap, but a manual run can
+  start while another run is active.
 - Retention of finished runs does not remove state.
 
 ## Metrics
