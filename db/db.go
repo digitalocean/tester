@@ -49,4 +49,14 @@ type DB interface {
 	ListFinishedRuns(ctx context.Context, limit int) ([]*tester.Run, error)
 	ListRunsForPackage(ctx context.Context, pkg string, limit int) ([]*tester.Run, error)
 	ListRunSummariesInRange(ctx context.Context, begin, end time.Time, window time.Duration) ([]*tester.RunSummary, error)
+
+	// GetState returns the entry stored under key for pkg, or ErrNotFound.
+	GetState(ctx context.Context, pkg, key string) (*tester.StateEntry, error)
+	// SetState creates or replaces the entry stored under key for pkg.
+	SetState(ctx context.Context, pkg, key, value string) error
+	// DeleteState removes the entry stored under key for pkg. Removing an
+	// entry that does not exist is not an error.
+	DeleteState(ctx context.Context, pkg, key string) error
+	// ListState returns every entry of pkg, ordered by key.
+	ListState(ctx context.Context, pkg string) ([]*tester.StateEntry, error)
 }
