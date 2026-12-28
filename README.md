@@ -205,6 +205,32 @@ How a run's outcome is recorded:
 - any other exit status (2 = panic/timeout, signal): the run fails with the
   exit code and output.
 
+### Package state
+
+A package can keep small named values that persist across its runs, for
+example "the sandbox I paused in the last run". The state belongs to one
+package. Tester stores each value as given and never interprets it.
+
+All calls use the API key, like the other `/api` calls:
+
+```sh
+# Set, get, list and delete.
+curl -u "x:$API_KEY" -X PUT  "$TESTER_ADDR/api/packages/soak/state/paused_at" -d '{"value":"2026-12-23T10:00:00Z"}'
+curl -u "x:$API_KEY"         "$TESTER_ADDR/api/packages/soak/state/paused_at"
+curl -u "x:$API_KEY"         "$TESTER_ADDR/api/packages/soak/state"
+curl -u "x:$API_KEY" -X DELETE "$TESTER_ADDR/api/packages/soak/state/paused_at"
+```
+
+- A key has 1 to 255 characters: letters, digits, `.`, `_`, `:` and `-`, and it
+  starts with a letter or digit.
+- A value is at most 64 KiB. A larger value gets `413`.
+- The package must exist in the server's package list, or the call gets `404`.
+- A `PUT` replaces the value. It does not check the old value, so two runs of
+  one package that write the same key at the same time can overwrite each
+  other. Scheduled runs of a package do not overlap, but a manual run can
+  start while another run is active.
+- Retention of finished runs does not remove state.
+
 ## Metrics
 
 Both `tester serve` and `tester run` push metrics over OTLP/HTTP. Export is
