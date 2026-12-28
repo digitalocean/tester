@@ -1227,3 +1227,55 @@ func TestPG_ScheduleRunAt(t *testing.T) {
 		assert.True(t, scheduled)
 	})
 }
+
+func TestPG_State(t *testing.T) {
+	ctx := context.Background()
+
+	withPG(t, func(tb testing.TB, pg *PG) {
+		now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+		pg.now = func() time.Time { return now }
+
+		_, err := pg.GetState(ctx, "soak", "paused_at")
+		assert.ErrorIs(t, err, ErrNotFound)
+
+		entries, err := pg.ListState(ctx, "soak")
+		require.NoError(t, err)
+		assert.Empty(t, entries)
+
+		require.NoError(t, pg.SetState(ctx, "soak", "paused_at", "10:00"))
+		require.NoError(t, pg.SetState(ctx, "soak", "a_key", "x"))
+		require.NoError(t, pg.SetState(ctx, "other", "paused_at", "other-package"))
+
+		got, err := pg.GetState(ctx, "soak", "paused_at")
+		require.NoError(t, err)
+		assert.Equal(t, "10:00", got.Value)
+		assert.True(t, now.Equal(got.UpdatedAt))
+
+		// Set replaces the value and moves updated_at.
+		now = now.Add(time.Hour)
+		require.NoError(t, pg.SetState(ctx, "soak", "paused_at", "11:00"))
+		got, err = pg.GetState(ctx, "soak", "paused_at")
+		require.NoError(t, err)
+		assert.Equal(t, "11:00", got.Value)
+		assert.True(t, now.Equal(got.UpdatedAt))
+
+		// State is per package and listed in key order.
+		entries, err = pg.ListState(ctx, "soak")
+		require.NoError(t, err)
+		require.Len(t, entries, 2)
+		assert.Equal(t, "a_key", entries[0].Key)
+		assert.Equal(t, "paused_at", entries[1].Key)
+
+		other, err := pg.GetState(ctx, "other", "paused_at")
+		require.NoError(t, err)
+		assert.Equal(t, "other-package", other.Value)
+
+		// Delete removes one entry, and deleting a missing one is fine.
+		require.NoError(t, pg.DeleteState(ctx, "soak", "paused_at"))
+		_, err = pg.GetState(ctx, "soak", "paused_at")
+		assert.ErrorIs(t, err, ErrNotFound)
+		require.NoError(t, pg.DeleteState(ctx, "soak", "paused_at"))
+		_, err = pg.GetState(ctx, "other", "paused_at")
+		require.NoError(t, err)
+	})
+}

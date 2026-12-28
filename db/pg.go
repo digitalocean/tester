@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -765,4 +766,52 @@ func bucketIndex(offset, window time.Duration) int {
 		i--
 	}
 	return i
+}
+
+func (p *PG) GetState(ctx context.Context, pkg, key string) (*tester.StateEntry, error) {
+	e := &tester.StateEntry{Key: key}
+	err := p.pool.QueryRow(ctx,
+		`SELECT value, updated_at FROM package_state WHERE package = $1 AND key = $2`,
+		pkg, key).Scan(&e.Value, &e.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+func (p *PG) SetState(ctx context.Context, pkg, key, value string) error {
+	_, err := p.pool.Exec(ctx, `
+INSERT INTO package_state (package, key, value, updated_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (package, key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
+		pkg, key, value, p.now())
+	return err
+}
+
+func (p *PG) DeleteState(ctx context.Context, pkg, key string) error {
+	_, err := p.pool.Exec(ctx,
+		`DELETE FROM package_state WHERE package = $1 AND key = $2`, pkg, key)
+	return err
+}
+
+func (p *PG) ListState(ctx context.Context, pkg string) ([]*tester.StateEntry, error) {
+	rows, err := p.pool.Query(ctx,
+		`SELECT key, value, updated_at FROM package_state WHERE package = $1 ORDER BY key`, pkg)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var entries []*tester.StateEntry
+	for rows.Next() {
+		e := &tester.StateEntry{}
+		if err := rows.Scan(&e.Key, &e.Value, &e.UpdatedAt); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
 }
