@@ -134,3 +134,28 @@ func TestUI_RendersRunSummaryStates(t *testing.T) {
 		assert.Contains(t, body, "/runs/"+summaries[2].PackageSummary["pkg"].ErrorRunIDs[0].String())
 	})
 }
+
+func TestUI_AgentsTabListsAgentPackages(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockDB := db.NewMockDB(ctrl)
+	packages := []*tester.Package{{Name: "agents"}, {Name: "agents-fast"}, {Name: "agents-slow"}, {Name: "sandbox"}}
+	ui := NewUIHandler(mockDB, packages)
+	ts := httptest.NewServer(ui)
+	defer ts.Close()
+
+	mockDB.EXPECT().ListRunSummariesInRange(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).Times(3)
+
+	resp, err := ts.Client().Get(ts.URL + "/agents")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	assert.Contains(t, string(body), `href="/packages/agents"`)
+	assert.Contains(t, string(body), `href="/packages/agents-fast"`)
+	assert.Contains(t, string(body), `href="/packages/agents-slow"`)
+	assert.NotContains(t, string(body), `href="/packages/sandbox"`)
+}

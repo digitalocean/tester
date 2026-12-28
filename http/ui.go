@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,7 @@ func NewUIHandler(db db.DB, packages []*tester.Package) *UIHandler {
 	r := mux.NewRouter()
 	r.HandleFunc("/", LogHandlerFunc(handler.dashboard)).Methods(http.MethodGet)
 	r.HandleFunc("/packages", LogHandlerFunc(handler.listPackages)).Methods(http.MethodGet)
+	r.HandleFunc("/agents", LogHandlerFunc(handler.listAgents)).Methods(http.MethodGet)
 	r.HandleFunc("/packages/{package}", LogHandlerFunc(handler.getPackage)).Methods(http.MethodGet)
 	r.HandleFunc("/tests/{test_id}", LogHandlerFunc(handler.getTest)).Methods(http.MethodGet)
 	r.HandleFunc("/runs", LogHandlerFunc(handler.listRuns)).Methods(http.MethodGet)
@@ -169,16 +171,34 @@ func (h *UIHandler) dashboard(w http.ResponseWriter, r *http.Request) {
 	h.Render(w, r, "dashboard", value)
 }
 
+// agentsPackagePrefix selects the packages that make up the Agents canaries
+// (agents, agents-fast, agents-slow, ...) for the Agents tab.
+const agentsPackagePrefix = "agents"
+
 func (h *UIHandler) listPackages(w http.ResponseWriter, r *http.Request) {
+	h.renderPackageList(w, r, h.packages)
+}
+
+func (h *UIHandler) listAgents(w http.ResponseWriter, r *http.Request) {
+	var agents []*tester.Package
+	for _, pkg := range h.packages {
+		if strings.HasPrefix(pkg.Name, agentsPackagePrefix) {
+			agents = append(agents, pkg)
+		}
+	}
+	h.renderPackageList(w, r, agents)
+}
+
+func (h *UIHandler) renderPackageList(w http.ResponseWriter, r *http.Request, packages []*tester.Package) {
 	_, monthSummaries, daySummaries, hourSummaries, err := h.LoadSummaries(r.Context())
 	if err != nil {
 		h.RenderError(w, r, err, http.StatusInternalServerError)
 		return
 	}
 
-	monthlyPackageRunSummaries := make([]*monthlyPackageRunSummary, len(h.packages))
+	monthlyPackageRunSummaries := make([]*monthlyPackageRunSummary, len(packages))
 
-	for i, pkg := range h.packages {
+	for i, pkg := range packages {
 		monthlyPackageRunSummaries[i] = &monthlyPackageRunSummary{
 			Name:           pkg.Name,
 			HourSummaries:  hourSummaries,
